@@ -1,0 +1,17 @@
+Jordan A. Reyes
+jordan.reyes@example.com | +1 (415) 555-0134
+San Francisco, CA
+
+SUMMARY
+Software engineer with 6 years of experience building web applications.
+
+SKILLS
+JavaScript, TypeScript, React, Node.js, Playwright, SQL
+
+EXPERIENCE
+Senior Software Engineer, Acme Corp (2021 - Present)
+- Led migration of checkout flow, cutting drop-off by 12%.
+- Built automated test suite with Playwright.
+
+Software Engineer, Globex (2018 - 2021)
+- Shipped customer dashboard used by 40k users.

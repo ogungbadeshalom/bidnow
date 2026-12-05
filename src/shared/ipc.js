@@ -4,7 +4,7 @@
  * Typed IPC channel contract between renderer and main.
  * The renderer must only ever call these channels via the `bidnow` bridge.
  *
- * @typedef {'profile:get'|'profile:save'|'apply:run'|'apply:resume'|'log:get'|'llm:test'} IpcInvokeChannel
+ * @typedef {'profile:get'|'profile:save'|'apply:run'|'apply:resume'|'log:get'|'llm:test'|'resume:parse'} IpcInvokeChannel
  * @typedef {'apply:status'} IpcEventChannel
  *
  * Profile JSON schema (stable public API — see VISION.md):
@@ -31,6 +31,7 @@ const IPC = Object.freeze({
   APPLY_RESUME: 'apply:resume',
   LOG_GET: 'log:get',
   LLM_TEST: 'llm:test',
+  RESUME_PARSE: 'resume:parse',
   // event channels (main -> renderer, push)
   APPLY_STATUS: 'apply:status',
 });

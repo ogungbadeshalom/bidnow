@@ -50,6 +50,34 @@ form.addEventListener('submit', async (e) => {
   setTimeout(() => (profileStatus.textContent = ''), 2000);
 });
 
+// --- resume parsing: prefill empty profile fields (user can edit before save) ---
+document.getElementById('parse-resume').addEventListener('click', async () => {
+  const status = document.getElementById('parse-status');
+  const filePath = form.elements.resumePath.value.trim();
+  if (!filePath) {
+    status.textContent = 'Enter a resume path first';
+    return;
+  }
+  status.textContent = 'Parsing…';
+  const result = await bidnow.parseResume(filePath);
+  if (result.error) {
+    status.textContent = result.error;
+    return;
+  }
+  let filled = 0;
+  for (const field of ['fullName', 'email', 'phone', 'location']) {
+    // only populate empty inputs — never overwrite what the user typed
+    if (!form.elements[field].value && result[field]) {
+      form.elements[field].value = result[field];
+      filled++;
+    }
+  }
+  const skillsCount = Array.isArray(result.skills) ? result.skills.length : 0;
+  status.textContent = filled
+    ? `Parsed ${filled + (skillsCount ? 1 : 0)} fields from resume — review and correct before saving`
+    : `Parsed resume but found nothing new (skills found: ${skillsCount})`;
+});
+
 // --- AI: test connection ---
 document.getElementById('test-llm').addEventListener('click', async () => {
   const status = document.getElementById('llm-status');

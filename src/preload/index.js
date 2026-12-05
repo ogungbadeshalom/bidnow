@@ -25,6 +25,15 @@ contextBridge.exposeInMainWorld('bidnow', {
   getRunLog: () => ipcRenderer.invoke(IPC.LOG_GET),
 
   /**
+   * Parse a resume file (PDF/DOCX/TXT) into profile fields in main.
+   * Never throws; on failure the result carries an `error` message.
+   * @param {string} filePath path of the resume chosen by the user
+   * @returns {Promise<{ fullName: string, email: string, phone: string,
+   *   location: string, experienceSummary: string, skills: string[], error?: string }>}
+   */
+  parseResume: (filePath) => ipcRenderer.invoke(IPC.RESUME_PARSE, filePath),
+
+  /**
    * One cheap LLM connectivity test. Settings (incl. API key) go to main;
    * the renderer never holds the key after saving the profile.
    * @param {{ baseUrl: string, apiKey: string, model: string }} settings

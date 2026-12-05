@@ -7,6 +7,7 @@ const { ProfileStore } = require('./profile-store');
 const { RunLog } = require('./run-log');
 const { runLinks, parseLinks } = require('./pipeline');
 const { testLlmConnection } = require('./llm');
+const { parseResume } = require('./resume-parser');
 
 let profileStore;
 let runLog;
@@ -23,6 +24,10 @@ function registerIpc() {
   ipcMain.handle(IPC.PROFILE_SAVE, (_event, profile) => profileStore.save(profile));
 
   ipcMain.handle(IPC.LOG_GET, () => runLog.read());
+
+  // Resume parsing runs in main (file I/O); returns parsed fields or an
+  // error message — never throws.
+  ipcMain.handle(IPC.RESUME_PARSE, (_event, filePath) => parseResume(filePath));
 
   // One cheap LLM connectivity call. Runs in main so the API key never
   // reaches the renderer; env vars override whatever was typed.
