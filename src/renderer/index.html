@@ -27,6 +27,16 @@
         <label>LinkedIn URL <input name="linkedinUrl" /></label>
         <label>Portfolio URL <input name="portfolioUrl" /></label>
         <label>Cover letter <textarea name="coverLetter" rows="4"></textarea></label>
+
+        <fieldset id="ai-section">
+          <legend>AI <span class="hint-inline">(answers custom questions; key stays on this device)</span></legend>
+          <label>Base URL <input name="llmBaseUrl" placeholder="https://freeinference.org/v1" /></label>
+          <label>API key <input name="llmApiKey" type="password" autocomplete="off" placeholder="leave empty to keep saved key" /></label>
+          <label>Model <input name="llmModel" placeholder="deepseek-v4-flash" /></label>
+          <button type="button" id="test-llm">Test connection</button>
+          <span id="llm-status" class="status"></span>
+        </fieldset>
+
         <button type="submit" id="save-profile">Save Profile</button>
         <span id="profile-status" class="status"></span>
       </form>

@@ -25,6 +25,14 @@ contextBridge.exposeInMainWorld('bidnow', {
   getRunLog: () => ipcRenderer.invoke(IPC.LOG_GET),
 
   /**
+   * One cheap LLM connectivity test. Settings (incl. API key) go to main;
+   * the renderer never holds the key after saving the profile.
+   * @param {{ baseUrl: string, apiKey: string, model: string }} settings
+   * @returns {Promise<{ ok: boolean, error?: string }>}
+   */
+  testLlm: (settings) => ipcRenderer.invoke(IPC.LLM_TEST, settings),
+
+  /**
    * Subscribe to per-link status updates.
    * @param {(update: import('../shared/ipc').LinkStatusUpdate) => void} cb
    * @returns {() => void} unsubscribe

@@ -10,7 +10,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { IPC } = require('../src/shared/ipc');
 
-const expected = ['profile:get', 'profile:save', 'apply:run', 'apply:resume', 'log:get', 'apply:status'];
+const expected = ['profile:get', 'profile:save', 'apply:run', 'apply:resume', 'log:get', 'llm:test', 'apply:status'];
 
 test('ipc channels are exactly the expected set', () => {
   assert.deepEqual(Object.values(IPC).sort(), [...expected].sort());

@@ -6,6 +6,7 @@ const { IPC } = require('../shared/ipc');
 const { ProfileStore } = require('./profile-store');
 const { RunLog } = require('./run-log');
 const { runLinks, parseLinks } = require('./pipeline');
+const { testLlmConnection } = require('./llm');
 
 let profileStore;
 let runLog;
@@ -22,6 +23,16 @@ function registerIpc() {
   ipcMain.handle(IPC.PROFILE_SAVE, (_event, profile) => profileStore.save(profile));
 
   ipcMain.handle(IPC.LOG_GET, () => runLog.read());
+
+  // One cheap LLM connectivity call. Runs in main so the API key never
+  // reaches the renderer; env vars override whatever was typed.
+  ipcMain.handle(IPC.LLM_TEST, (_event, settings) =>
+    testLlmConnection({
+      baseUrl: (settings && settings.baseUrl) || undefined,
+      apiKey: process.env.BIDNOW_LLM_KEY || (settings && settings.apiKey) || undefined,
+      model: (settings && settings.model) || undefined,
+    })
+  );
 
   // user handled a needs-attention link in the open browser window
   ipcMain.handle(IPC.APPLY_RESUME, () => {

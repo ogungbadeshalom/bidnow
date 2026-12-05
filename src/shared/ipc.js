@@ -4,7 +4,7 @@
  * Typed IPC channel contract between renderer and main.
  * The renderer must only ever call these channels via the `bidnow` bridge.
  *
- * @typedef {'profile:get'|'profile:save'|'apply:run'|'apply:resume'|'log:get'} IpcInvokeChannel
+ * @typedef {'profile:get'|'profile:save'|'apply:run'|'apply:resume'|'log:get'|'llm:test'} IpcInvokeChannel
  * @typedef {'apply:status'} IpcEventChannel
  *
  * Profile JSON schema (stable public API — see VISION.md):
@@ -18,6 +18,9 @@
  * @property {string} portfolioUrl
  * @property {string} coverLetter
  * @property {Record<string, string>} customAnswers
+ * @property {{ baseUrl: string, apiKey: string, model: string }} [llm]
+ *   LLM settings. The API key never leaves this device: it lives in the
+ *   local profile JSON and is only used by main-process LLM calls.
  */
 
 const IPC = Object.freeze({
@@ -27,6 +30,7 @@ const IPC = Object.freeze({
   APPLY_RUN: 'apply:run',
   APPLY_RESUME: 'apply:resume',
   LOG_GET: 'log:get',
+  LLM_TEST: 'llm:test',
   // event channels (main -> renderer, push)
   APPLY_STATUS: 'apply:status',
 });
