@@ -52,6 +52,12 @@ bidnow.onApplyStatus(({ url, status, reason }) => {
   const state = li.querySelector('.state');
   state.textContent = reason ? `${status} — ${reason}` : status;
   state.className = `state ${status}`;
+  document.getElementById('resume-run').hidden = status !== 'needs-attention';
+});
+
+document.getElementById('resume-run').addEventListener('click', async () => {
+  document.getElementById('resume-run').hidden = true;
+  await bidnow.resumeApply();
 });
 
 applyBtn.addEventListener('click', async () => {

@@ -17,5 +17,8 @@
   },
   "allowScripts": {
     "electron@33.4.11": true
+  },
+  "dependencies": {
+    "playwright": "^1.65.2"
   }
 }

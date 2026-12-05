@@ -1,28 +1,314 @@
 'use strict';
 
 /**
- * Placeholder apply pipeline.
+ * Real apply pipeline: launches headed Playwright Chromium from the main
+ * process and walks each link: reach form -> detect ATS -> map fields ->
+ * upload resume -> answer custom questions (LLM if BIDNOW_LLM_KEY set,
+ * otherwise mark needs-attention) -> submit -> confirm.
  *
- * v1 scaffold: no real Playwright yet. This walks the queued links one by one,
- * emits per-link status over the given emitter, and always "submits" successfully
- * after a short delay. The real Playwright pipeline will implement the same
- * runLinks(urls, onStatus) contract — swap it in here and the UI never changes.
- */
-
-/**
+ * Principles (VISION.md): one bad link never kills the run; blocked states
+ * (CAPTCHA / login wall / unknown step) pause and wait for the user;
+ * human-like delays; always headed, never headless.
+ *
+ * Contract (same as the v1 placeholder):
  * @param {string[]} urls
  * @param {(update: import('../shared/ipc').LinkStatusUpdate) => void} onStatus
+ * @param {Object} [opts]
+ * @param {import('../shared/ipc').Profile} [opts.profile]
+ * @param {import('./run-log').RunLog} [opts.runLog]
+ * @param {() => Promise<void>} [opts.waitForResume] resolves when the user
+ *        clicks Resume (IPC); awaited whenever a link is marked needs-attention
  */
-async function runLinks(urls, onStatus) {
-  for (const url of urls) {
-    onStatus({ url, status: 'filling' });
-    await delay(400); // placeholder for Playwright form-filling
-    onStatus({ url, status: 'submitted' });
+
+const { chromium } = require('playwright');
+const { detectAts, mapFields } = require('./field-mapping');
+const { answerWithLlm } = require('./llm');
+
+const HUMAN_DELAY_MIN = 120;
+const HUMAN_DELAY_MAX = 480;
+const NAV_TIMEOUT = 45000;
+
+// page text snippets that mean "we are blocked, do not guess"
+const BLOCKED_PATTERNS = [
+  /captcha/i,
+  /verify you are human/i,
+  /are you a robot/i,
+  /security check/i,
+  /sign in to continue/i,
+  /log in to apply/i,
+  /please log in/i,
+];
+
+async function runLinks(urls, onStatus, opts = {}) {
+  const profile = opts.profile || {};
+  const runLog = opts.runLog;
+  const waitForResume = opts.waitForResume || (() => Promise.resolve());
+  const log = (m) => { runLog && runLog.write(m); };
+
+  const browser =
+    opts.browser ||
+    (await chromium.launch({
+      headless: false, // vision: the user watches the browser
+      slowMo: 0, // pacing is done with human-like delays instead
+    }));
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 850 },
+    locale: 'en-US',
+  });
+
+  try {
+    for (const url of urls) {
+      onStatus({ url, status: 'filling' });
+      try {
+        await processLink(context, url, profile, onStatus, waitForResume, log);
+      } catch (err) {
+        // one bad link never kills the run
+        const reason = `unexpected error: ${err && err.message ? err.message : String(err)}`;
+        log(`[failed] ${url} - ${reason}`);
+        onStatus({ url, status: 'failed', reason });
+      }
+    }
+  } finally {
+    // leave pages open only while paused; when the run ends, close everything
+    if (!opts.browser) await browser.close().catch(() => {});
   }
 }
 
-function delay(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+async function processLink(context, url, profile, onStatus, waitForResume, log) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(NAV_TIMEOUT);
+
+  try {
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
+    await humanDelay();
+
+    // blocked-state detection
+    const bodyText = await page.locator('body').innerText({ timeout: 5000 }).catch(() => '');
+    const blocked = BLOCKED_PATTERNS.find((re) => re.test(bodyText));
+    if (blocked) {
+      const reason = `blocked: page looks like a CAPTCHA/login wall (matched "${blocked}") — do it manually in the open window, then click Resume`;
+      log(`[needs-attention] ${url} - ${reason}`);
+      onStatus({ url, status: 'needs-attention', reason });
+      await waitForResume();
+      // after the user handled it, try to continue on the same page
+      await page.waitForLoadState('domcontentloaded').catch(() => {});
+    }
+
+    const ats = detectAts(page.url(), (await page.title().catch(() => '')) + ' ' + bodyText.slice(0, 2000));
+    log(`[${ats}] ${url}`);
+
+    // reach the application form: on ATS job pages the form may be on the
+    // same page (most) or behind an "Apply" button (some Greenhouse embeds)
+    await openApplicationForm(page, ats);
+
+    const fields = await extractLiveFields(page);
+    if (fields.length === 0) {
+      const reason = 'no form fields found on the page (unknown page structure or the form did not load)';
+      log(`[needs-attention] ${url} - ${reason}`);
+      onStatus({ url, status: 'needs-attention', reason });
+      await waitForResume();
+      return;
+    }
+
+    const { matches, customQuestions } = mapFields(fields, profile);
+
+    // fill confident matches with human-like pacing
+    for (const m of matches) {
+      await fillField(page, m.field, m.value);
+      await humanDelay();
+    }
+
+    // resume upload
+    const uploadedResume = await uploadResume(page, profile.resumePath);
+
+    // custom questions: LLM if key present, else needs-attention
+    const unanswered = [];
+    for (const q of customQuestions) {
+      if (!q.required && q.type === 'text' && !String(q.label).trim()) continue;
+      const answer = await answerWithLlm(q, profile);
+      if (answer != null) {
+        await fillField(page, q, answer);
+        await humanDelay();
+      } else if (q.required) {
+        unanswered.push(q.label || q.id);
+      }
+    }
+
+    if (unanswered.length > 0) {
+      const reason = `needs attention: ${unanswered.length} required question(s) could not be answered confidently (set BIDNOW_LLM_KEY to auto-answer): ${unanswered.slice(0, 5).join('; ')}`;
+      log(`[needs-attention] ${url} - ${reason}`);
+      onStatus({ url, status: 'needs-attention', reason });
+      await waitForResume();
+      return;
+    }
+
+    // submit
+    await clickSubmit(page);
+    await humanDelay(400, 900);
+
+    // confirm success: URL change, confirmation text, or no validation errors
+    const confirmed = await confirmSuccess(page);
+    if (confirmed.ok) {
+      log(`[submitted] ${url} - ${confirmed.how}`);
+      onStatus({ url, status: 'submitted' });
+    } else {
+      const reason = `could not confirm submission: ${confirmed.how}`;
+      log(`[needs-attention] ${url} - ${reason}`);
+      onStatus({ url, status: 'needs-attention', reason });
+      await waitForResume();
+    }
+  } finally {
+    // keep pages open while paused; close once this link is resolved
+    await page.close().catch(() => {});
+  }
+}
+
+/* ------------------------------ steps ------------------------------ */
+
+async function openApplicationForm(page, ats) {
+  // Greenhouse embeds: application form often behind "Apply Here" button
+  const applyButtons = [
+    'button:has-text("Apply")',
+    'a:has-text("Apply")',
+    '[data-testid="apply-button"]',
+  ];
+  const formVisible = await page
+    .locator('form input:not([type=hidden]), form textarea, form [role="textbox"]')
+    .first()
+    .isVisible({ timeout: 2000 })
+    .catch(() => false);
+  if (formVisible) return;
+  for (const sel of applyButtons) {
+    const btn = page.locator(sel).first();
+    if (await btn.isVisible().catch(() => false)) {
+      await btn.click();
+      await page.waitForLoadState('domcontentloaded').catch(() => {});
+      await humanDelay();
+      return;
+    }
+  }
+}
+
+/** Extract Field[] from the live DOM via page.evaluate (same shape as dom-extract). */
+async function extractLiveFields(page) {
+  return page.evaluate(() => {
+    function visible(el) {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return false;
+      const st = window.getComputedStyle(el);
+      return st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0';
+    }
+    function labelFor(el) {
+      if (el.id) {
+        const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+        if (l) return l.innerText.trim();
+      }
+      let wrap = el.closest('label');
+      if (wrap) return wrap.innerText.trim();
+      wrap = el.closest('div, section, li, fieldset');
+      if (wrap) {
+        const l = wrap.querySelector('label');
+        if (l) return l.innerText.trim();
+      }
+      return el.getAttribute('aria-label') || '';
+    }
+    const out = [];
+    document.querySelectorAll('input, textarea, select').forEach((el, i) => {
+      const type = el.tagName === 'TEXTAREA' ? 'textarea' : el.tagName === 'SELECT' ? 'select' : (el.getAttribute('type') || 'text').toLowerCase();
+      if (['hidden', 'submit', 'button', 'checkbox', 'radio'].includes(type)) return;
+      if (!visible(el)) return;
+      out.push({
+        id: el.id || el.name || `field_${i}`,
+        type,
+        label: labelFor(el),
+        placeholder: el.getAttribute('placeholder') || '',
+        name: [el.getAttribute('name'), el.getAttribute('aria-label'), el.getAttribute('autocomplete'), el.id].filter(Boolean).join(' '),
+        required: el.required || el.getAttribute('aria-required') === 'true',
+        visible: true,
+      });
+    });
+    return out;
+  });
+}
+
+async function fillField(page, field, value) {
+  const sel = selectorFor(field);
+  const el = page.locator(sel).first();
+  if (!(await el.isVisible().catch(() => false))) return;
+  if (field.type === 'select') {
+    const options = await el.locator('option').allTextContents();
+    const pick = options.find((o) => o && o.toLowerCase().includes(String(value).toLowerCase())) || options[1] || options[0];
+    if (pick) await el.selectOption({ label: pick }).catch(() => {});
+    return;
+  }
+  await el.click().catch(() => {});
+  await el.fill(String(value)).catch(() => {});
+}
+
+function cssEscape(s) {
+  return String(s).replace(/(["\\\]])/g, '\\$1').replace(/([^\w-])/g, '\\$1');
+}
+
+function selectorFor(field) {
+  return `#${cssEscape(field.id)}, [name="${field.id}"]`;
+}
+
+async function uploadResume(page, resumePath) {
+  if (!resumePath) return false;
+  const input = page.locator('input[type="file"]').first();
+  if (!(await input.isVisible().catch(() => false)) && (await input.count()) === 0) return false;
+  await input.setInputFiles(resumePath).catch(() => null);
+  return true;
+}
+
+async function clickSubmit(page) {
+  const selectors = [
+    'button[type="submit"]',
+    'input[type="submit"]',
+    'button:has-text("Submit")',
+    'button:has-text("Submit application")',
+    'button:has-text("Send application")',
+    'button:has-text("Apply")',
+  ];
+  for (const sel of selectors) {
+    const btn = page.locator(sel).first();
+    if (await btn.isVisible().catch(() => false)) {
+      await btn.click();
+      return;
+    }
+  }
+  throw new Error('no submit button found');
+}
+
+async function confirmSuccess(page) {
+  await page.waitForLoadState('domcontentloaded').catch(() => {});
+  await humanDelay(600, 1200);
+  const text = await page.locator('body').innerText({ timeout: 5000 }).catch(() => '');
+  const success = [
+    /application (was |has been )?(successfully )?(submitted|received)/i,
+    /thanks?( you)? (for )?(your )?appl/i,
+    /your application is (in|complete|on its way)/i,
+    /we (have |'ve )?received your application/i,
+  ];
+  if (success.some((re) => re.test(text))) return { ok: true, how: 'confirmation text shown' };
+  const errors = await page
+    .locator('[class*="error"], [role="alert"]')
+    .allTextContents()
+    .catch(() => []);
+  if (errors.some((e) => String(e).trim())) {
+    return { ok: false, how: `validation errors: ${errors.filter(Boolean).slice(0, 3).join(' | ')}` };
+  }
+  if (page.url() !== text) {
+    // URL changed after submit is weak evidence; treat unknown as needing attention
+  }
+  return { ok: false, how: 'no confirmation text found after submit' };
+}
+
+/* ------------------------------ utils ------------------------------ */
+
+function humanDelay(min = HUMAN_DELAY_MIN, max = HUMAN_DELAY_MAX) {
+  const ms = Math.floor(min + Math.random() * (max - min));
+  return new Promise((r) => setTimeout(r, ms));
 }
 
 /** Parse the textarea content into clean, deduplicated URLs. */

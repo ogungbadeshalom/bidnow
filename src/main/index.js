@@ -9,6 +9,7 @@ const { runLinks, parseLinks } = require('./pipeline');
 
 let profileStore;
 let runLog;
+let resumeResolve = null;
 
 function userDataDir() {
   // Keep test/dev data next to the app when a dir is provided; real app uses userData.
@@ -22,6 +23,21 @@ function registerIpc() {
 
   ipcMain.handle(IPC.LOG_GET, () => runLog.read());
 
+  // user handled a needs-attention link in the open browser window
+  ipcMain.handle(IPC.APPLY_RESUME, () => {
+    if (resumeResolve) {
+      const resolve = resumeResolve;
+      resumeResolve = null;
+      resolve();
+    }
+    return { ok: true };
+  });
+
+  const waitForResume = () =>
+    new Promise((resolve) => {
+      resumeResolve = resolve;
+    });
+
   ipcMain.handle(IPC.APPLY_RUN, async (_event, { text }) => {
     const urls = parseLinks(text);
     const sender = _event.sender;
@@ -32,7 +48,11 @@ function registerIpc() {
     };
     // queue everything first so the UI shows the full list immediately
     for (const url of urls) onStatus({ url, status: 'queued' });
-    await runLinks(urls, onStatus);
+    await runLinks(urls, onStatus, {
+      profile: profileStore.load(),
+      runLog,
+      waitForResume,
+    });
     runLog.write('Apply run finished');
     return { ok: true, count: urls.length };
   });
