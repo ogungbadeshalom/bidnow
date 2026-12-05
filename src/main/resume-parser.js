@@ -164,6 +164,16 @@ async function parseResume(filePath) {
   try {
     text = await extractText(filePath);
   } catch (err) {
+    // MODULE_NOT_FOUND from a missing pdf-parse/mammoth install is a setup
+    // problem, not a corrupt-resume problem — surface it loudly instead of
+    // masquerading as a parse failure.
+    if (err.code === 'MODULE_NOT_FOUND') {
+      const mod = /Cannot find module '([^']+)'/.exec(err.message)?.[1] || err.message;
+      return {
+        ...emptyResult(),
+        error: `Resume parser dependency not installed: ${mod}. Run "npm install" and try again.`,
+      };
+    }
     return { ...emptyResult(), error: `Could not read resume: ${err.message}` };
   }
   if (!text || !text.trim()) {
