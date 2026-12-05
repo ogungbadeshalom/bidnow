@@ -30,6 +30,19 @@ function registerIpc() {
 
   ipcMain.handle(IPC.LOG_GET, () => runLog.read());
 
+  // Native file picker for the resume. Runs in main because only main can
+  // open OS dialogs and return a real filesystem path. Cancelled dialog
+  // resolves to null so the renderer leaves the field untouched.
+  ipcMain.handle(IPC.RESUME_PICK, async (event) => {
+    const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
+      title: 'Select resume',
+      filters: [{ name: 'Resume', extensions: ['pdf', 'docx', 'doc'] }],
+      properties: ['openFile'],
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return result.filePaths[0];
+  });
+
   // Parse the resume at the given path into profile fields. Runs in main
   // (file I/O + parsing stay off the renderer); malformed files return an
   // empty parse result, never a thrown error to the renderer.
