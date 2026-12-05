@@ -53,6 +53,35 @@ test('empty file returns empty result', async () => {
   assert.equal(r.fullName, '');
 });
 
+test('missing pdf-parse dependency surfaces a setup error, not a silent empty parse', async () => {
+  // Simulate a fresh worktree where node_modules is incomplete.
+  const realRequire = require;
+  const modPath = require.resolve('../src/main/resume-parser');
+  delete require.cache[modPath];
+  require.cache[require.resolve('pdf-parse')] &&
+    delete require.cache[require.resolve('pdf-parse')];
+  const Module = require('node:module');
+  const origResolveFilename = Module._resolveFilename;
+  Module._resolveFilename = function (request, ...rest) {
+    if (request === 'pdf-parse') {
+      const err = new Error("Cannot find module 'pdf-parse'");
+      err.code = 'MODULE_NOT_FOUND';
+      throw err;
+    }
+    return origResolveFilename.call(this, request, ...rest);
+  };
+  try {
+    const { parseResume: parseFresh } = require(modPath);
+    const r = await parseFresh(fixture('sample-resume.pdf'));
+    assert.match(r.error, /dependency not installed: pdf-parse/);
+    assert.match(r.error, /npm install/);
+    assert.equal(r.fullName, '');
+  } finally {
+    Module._resolveFilename = origResolveFilename;
+    delete require.cache[modPath];
+  }
+});
+
 test('missing file returns empty result, never throws', async () => {
   const r = await parseResume(fixture('does-not-exist.pdf'));
   assert.ok(r.error);
