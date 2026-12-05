@@ -1,0 +1,21 @@
+{
+  "name": "bidnow",
+  "version": "0.1.0",
+  "description": "Electron desktop app that applies to jobs for you",
+  "main": "src/main/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "dev": "electron .",
+    "start": "electron .",
+    "test": "node --test tests/",
+    "build-icon": "electron scripts/make-icon.js",
+    "dist": "npm run build-icon && electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "allowScripts": {
+    "electron@33.4.11": true
+  }
+}

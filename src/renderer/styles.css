@@ -1,0 +1,117 @@
+:root {
+  color-scheme: dark;
+  /* dark theme (default) */
+  --bg: #16181d;
+  --panel: #1f232b;
+  --text: #e8eaed;
+  --muted: #9aa1ab;
+  --border: #2e333d;
+  --accent: #3b82f6;
+  --accent-hover: #2563eb;
+  --status-submitted: #22c55e;
+  --status-failed: #ef4444;
+  --status-attention: #f59e0b;
+}
+/* Light mode later: add a `@media (prefers-color-scheme: light)` or
+   `[data-theme="light"]` block overriding the variables below. */
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  display: flex;
+  font-family: system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  height: 100vh;
+}
+
+#sidebar {
+  width: 170px;
+  padding: 14px 10px;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 4px 12px 12px;
+}
+.tab {
+  text-align: left;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+.tab.active { background: var(--accent); color: #fff; }
+.tab.active:hover { background: var(--accent-hover); }
+
+#content { flex: 1; padding: 28px 32px; overflow-y: auto; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.hint { color: var(--muted); font-size: 13px; margin-top: 0; }
+
+form { display: flex; flex-direction: column; gap: 12px; max-width: 480px; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+input, textarea {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+input::placeholder, textarea::placeholder { color: var(--muted); }
+input:focus, textarea:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+
+button[type="submit"], #apply-now {
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  width: fit-content;
+}
+button[type="submit"]:hover, #apply-now:hover { background: var(--accent-hover); }
+button:disabled { opacity: 0.6; cursor: default; }
+.status { font-size: 13px; color: var(--muted); margin-left: 8px; }
+
+#links { width: 100%; max-width: 640px; margin: 10px 0; display: block; }
+#apply-now { display: block; }
+
+#link-statuses { list-style: none; padding: 0; max-width: 640px; margin-top: 18px; }
+#link-statuses li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+#link-statuses .url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.state {
+  font-weight: 600;
+  white-space: nowrap;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+.state.queued { color: var(--muted); }
+.state.filling { color: var(--accent); }
+.state.submitted { color: var(--status-submitted); }
+.state.failed { color: var(--status-failed); }
+.state.needs-attention { color: var(--status-attention); }

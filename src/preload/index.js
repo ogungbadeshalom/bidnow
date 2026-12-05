@@ -1,0 +1,34 @@
+'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+const { IPC } = require('../shared/ipc');
+
+/**
+ * Typed IPC bridge. The renderer sees only this `bidnow` API — no ipcRenderer,
+ * no node. Channel names come exclusively from src/shared/ipc.js so the IPC
+ * surface stays auditable in one place (protected area — keep minimal).
+ */
+contextBridge.exposeInMainWorld('bidnow', {
+  /** @returns {Promise<import('../shared/ipc').Profile>} */
+  getProfile: () => ipcRenderer.invoke(IPC.PROFILE_GET),
+
+  /** @param {import('../shared/ipc').Profile} profile @returns {Promise<import('../shared/ipc').Profile>} */
+  saveProfile: (profile) => ipcRenderer.invoke(IPC.PROFILE_SAVE, profile),
+
+  /** @param {string} text textarea content, one link per line */
+  applyNow: (text) => ipcRenderer.invoke(IPC.APPLY_RUN, { text }),
+
+  /** @returns {Promise<string>} full run log */
+  getRunLog: () => ipcRenderer.invoke(IPC.LOG_GET),
+
+  /**
+   * Subscribe to per-link status updates.
+   * @param {(update: import('../shared/ipc').LinkStatusUpdate) => void} cb
+   * @returns {() => void} unsubscribe
+   */
+  onApplyStatus: (cb) => {
+    const handler = (_event, update) => cb(update);
+    ipcRenderer.on(IPC.APPLY_STATUS, handler);
+    return () => ipcRenderer.removeListener(IPC.APPLY_STATUS, handler);
+  },
+});
