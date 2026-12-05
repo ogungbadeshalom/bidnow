@@ -18,9 +18,17 @@ const form = document.getElementById('profile-form');
 const profileStatus = document.getElementById('profile-status');
 
 const FIELDS = ['fullName', 'email', 'phone', 'location', 'resumePath', 'linkedinUrl', 'portfolioUrl', 'coverLetter'];
+const LLM_FIELDS = ['llmBaseUrl', 'llmApiKey', 'llmModel'];
+
+let savedLlm = { baseUrl: '', apiKey: '', model: '' };
 
 bidnow.getProfile().then((profile) => {
   for (const field of FIELDS) form.elements[field].value = profile[field] || '';
+  savedLlm = profile.llm || { baseUrl: '', apiKey: '', model: '' };
+  form.elements.llmBaseUrl.value = savedLlm.baseUrl || '';
+  form.elements.llmModel.value = savedLlm.model || '';
+  // never echo the key back into the DOM; empty means "keep saved key"
+  form.elements.llmApiKey.value = '';
 });
 
 form.addEventListener('submit', async (e) => {
@@ -28,9 +36,30 @@ form.addEventListener('submit', async (e) => {
   const data = {};
   for (const field of FIELDS) data[field] = form.elements[field].value;
   data.customAnswers = {};
+  const typedKey = form.elements.llmApiKey.value;
+  data.llm = {
+    baseUrl: form.elements.llmBaseUrl.value.trim(),
+    // only overwrite the stored key when a new one was typed
+    apiKey: typedKey ? typedKey : savedLlm.apiKey,
+    model: form.elements.llmModel.value.trim() || 'deepseek-v4-flash',
+  };
   await bidnow.saveProfile(data);
+  savedLlm = data.llm;
+  form.elements.llmApiKey.value = '';
   profileStatus.textContent = 'Saved';
   setTimeout(() => (profileStatus.textContent = ''), 2000);
+});
+
+// --- AI: test connection ---
+document.getElementById('test-llm').addEventListener('click', async () => {
+  const status = document.getElementById('llm-status');
+  status.textContent = 'Testing…';
+  const result = await bidnow.testLlm({
+    baseUrl: form.elements.llmBaseUrl.value.trim(),
+    apiKey: form.elements.llmApiKey.value || savedLlm.apiKey,
+    model: form.elements.llmModel.value.trim(),
+  });
+  status.textContent = result.ok ? 'Connection OK' : `Failed: ${result.error || 'unknown error'}`;
 });
 
 // --- apply now ---

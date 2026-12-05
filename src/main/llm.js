@@ -1,77 +1,165 @@
 'use strict';
 
 /**
- * LLM answering for custom questions.
- * OpenAI-compatible endpoint (e.g. DeepSeek), configured by env vars:
- *   BIDNOW_LLM_KEY        API key; when absent, LLM answering is disabled
- *   BIDNOW_LLM_BASE_URL   default https://api.deepseek.com
- *   BIDNOW_LLM_MODEL      default deepseek-chat
+ * LLM answering for custom questions, via an OpenAI-compatible chat
+ * completions endpoint.
  *
- * Nothing about the user leaves the device unless the key is set.
- * Never throws to the pipeline: failures simply return null (needs-attention).
+ * Configuration (first non-empty wins):
+ *   settings.llm.*         saved in the local profile JSON (main process only)
+ *   BIDNOW_LLM_KEY         env override for the API key
+ *   BIDNOW_LLM_BASE_URL    env override for the base URL
+ *   BIDNOW_LLM_MODEL       env override for the model
+ *
+ * Privacy: the key stays on device; main process is the only caller.
+ * The prompt carries the question plus only the profile fields relevant to
+ * answering it — never the resume path. Failures return null so the pipeline
+ * falls back to needs-attention; they never throw to the caller.
  */
 
-const DEFAULT_BASE_URL = 'https://api.deepseek.com';
-const DEFAULT_MODEL = 'deepseek-chat';
+const DEFAULT_BASE_URL = 'https://freeinference.org/v1';
+const DEFAULT_MODEL = 'deepseek-v4-flash';
+
+/** Profile fields that are safe and useful to send with a question. */
+const ANSWER_FIELDS = ['fullName', 'email', 'phone', 'location', 'linkedinUrl', 'portfolioUrl', 'coverLetter', 'customAnswers'];
 
 /**
- * @param {import('./field-mapping').Field} question
- * @param {import('../shared/ipc').Profile} profile
- * @returns {Promise<string|null>} answer, or null when unanswered
+ * Resolve LLM config from settings, with env-var overrides.
+ * @param {{ baseUrl?: string, apiKey?: string, model?: string }} [settings]
+ * @returns {{ baseUrl: string, apiKey: string, model: string } | null}
+ *   null when no API key is configured
  */
-async function answerWithLlm(question, profile) {
-  const key = process.env.BIDNOW_LLM_KEY;
+function llmConfig(settings) {
+  const key = (process.env.BIDNOW_LLM_KEY || (settings && settings.apiKey) || '').trim();
   if (!key) return null;
-  if (!question || !String(question.label || '').trim()) return null;
+  const baseUrl = (process.env.BIDNOW_LLM_BASE_URL || (settings && settings.baseUrl) || DEFAULT_BASE_URL).trim().replace(/\/+$/, '');
+  const model = (process.env.BIDNOW_LLM_MODEL || (settings && settings.model) || DEFAULT_MODEL).trim();
+  return { baseUrl, apiKey: key, model: model || DEFAULT_MODEL };
+}
 
-  const baseUrl = process.env.BIDNOW_LLM_BASE_URL || DEFAULT_BASE_URL;
-  const model = process.env.BIDNOW_LLM_MODEL || DEFAULT_MODEL;
+/** Trim a base URL so `${baseUrl}/chat/completions` is correct. */
+function chatCompletionsUrl(baseUrl) {
+  return `${baseUrl.replace(/\/+$/, '')}/chat/completions`;
+}
 
-  const profileJson = JSON.stringify(
-    {
-      fullName: profile.fullName,
-      email: profile.email,
-      phone: profile.phone,
-      location: profile.location,
-      linkedinUrl: profile.linkedinUrl,
-      portfolioUrl: profile.portfolioUrl,
-      coverLetter: profile.coverLetter,
-      customAnswers: profile.customAnswers || {},
-    },
-    null,
-    2
-  );
+/**
+ * Minimal profile JSON for the prompt: only fields that can answer questions.
+ * @param {import('../shared/ipc').Profile} profile
+ */
+function profileForPrompt(profile) {
+  const out = {};
+  for (const f of ANSWER_FIELDS) {
+    const v = profile[f];
+    if (f === 'customAnswers') {
+      if (v && typeof v === 'object' && Object.keys(v).length > 0) out[f] = v;
+    } else if (typeof v === 'string' && v.trim()) {
+      out[f] = v;
+    }
+  }
+  return out;
+}
 
+function messagesFor(question, profileJson) {
   const system =
     'You are filling out a job application on behalf of the user. ' +
     'Given the user profile JSON and one form question, answer the question briefly and truthfully ' +
     'using only the profile. If the profile does not contain the answer, reply exactly "NO_ANSWER". ' +
-    'Reply with the answer text only — no quotes, no explanation.';
+    'Reply with JSON: {"answer": string}. The answer is plain text — no quotes, no explanation.';
   const user = `Profile:\n${profileJson}\n\nQuestion (label: "${question.label}", field type: ${question.type}):\n`;
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}
+
+/** Pull the answer text out of a chat-completions response body. */
+function answerFromResponse(data) {
+  const content = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+  const text = String(content || '').trim();
+  if (!text || text === 'NO_ANSWER') return null;
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === 'object' && typeof parsed.answer === 'string') {
+      const a = parsed.answer.trim();
+      if (a && a !== 'NO_ANSWER') return a;
+      return null;
+    }
+  } catch {
+    // model replied with plain text despite the JSON instruction — accept it
+  }
+  return text;
+}
+
+/** @returns {Record<string, unknown>} request body for chat completions */
+function chatRequestBody(model, messages) {
+  return {
+    model,
+    messages,
+    response_format: { type: 'json_object' },
+    max_tokens: 200,
+    temperature: 0,
+  };
+}
+
+/**
+ * @param {import('./field-mapping').Field} question
+ * @param {import('../shared/ipc').Profile} profile
+ * @param {{ baseUrl?: string, apiKey?: string, model?: string }} [llmSettings]
+ * @param {typeof fetch} [fetchImpl] injectable for tests
+ * @returns {Promise<string|null>} answer, or null when unanswered
+ */
+async function answerWithLlm(question, profile, llmSettings, fetchImpl = fetch) {
+  const config = llmConfig(llmSettings);
+  if (!config) return null;
+  if (!question || !String(question.label || '').trim()) return null;
+
+  const messages = messagesFor(question, JSON.stringify(profileForPrompt(profile), null, 2));
 
   try {
-    const res = await fetch(`${baseUrl}/chat/completions`, {
+    const res = await fetchImpl(chatCompletionsUrl(config.baseUrl), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: user },
-        ],
-        max_tokens: 200,
-        temperature: 0,
-      }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
+      body: JSON.stringify(chatRequestBody(config.model, messages)),
     });
     if (!res.ok) return null;
-    const data = await res.json();
-    const answer = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-    const text = String(answer || '').trim();
-    if (!text || text === 'NO_ANSWER') return null;
-    return text;
+    return answerFromResponse(await res.json());
   } catch {
     return null;
   }
 }
 
-module.exports = { answerWithLlm };
+/**
+ * One cheap connectivity test for the settings screen. Sends a tiny prompt
+ * (no profile data) and reports ok or a failure reason.
+ * @param {{ baseUrl?: string, apiKey?: string, model?: string }} llmSettings
+ * @param {typeof fetch} [fetchImpl] injectable for tests
+ * @returns {Promise<{ ok: boolean, error?: string }>}
+ */
+async function testLlmConnection(llmSettings, fetchImpl = fetch) {
+  const config = llmConfig(llmSettings);
+  if (!config) return { ok: false, error: 'No API key configured.' };
+  try {
+    const res = await fetchImpl(chatCompletionsUrl(config.baseUrl), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
+      body: JSON.stringify({
+        model: config.model,
+        messages: [{ role: 'user', content: 'Reply with the single word: ok' }],
+        max_tokens: 5,
+        temperature: 0,
+      }),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      const detail = body.slice(0, 200);
+      return { ok: false, error: `HTTP ${res.status}${detail ? `: ${detail}` : ''}` };
+    }
+    const data = await res.json();
+    const content = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+    if (typeof content === 'string' && content.trim()) return { ok: true };
+    return { ok: false, error: 'Endpoint responded but returned no message content.' };
+  } catch (err) {
+    return { ok: false, error: (err && err.message) || String(err) };
+  }
+}
+
+module.exports = { answerWithLlm, testLlmConnection, llmConfig, profileForPrompt, chatCompletionsUrl, answerFromResponse, chatRequestBody, DEFAULT_BASE_URL, DEFAULT_MODEL };

@@ -20,6 +20,8 @@ function defaultProfile() {
     portfolioUrl: '',
     coverLetter: '',
     customAnswers: {},
+    // LLM settings: the API key stays in this local JSON, on device only.
+    llm: { baseUrl: 'https://freeinference.org/v1', apiKey: '', model: 'deepseek-v4-flash' },
   };
 }
 
@@ -44,7 +46,12 @@ class ProfileStore {
     } catch {
       raw = {};
     }
-    return { ...defaultProfile(), ...raw, customAnswers: { ...(raw.customAnswers || {}) } };
+    return {
+      ...defaultProfile(),
+      ...raw,
+      customAnswers: { ...(raw.customAnswers || {}) },
+      llm: { ...defaultProfile().llm, ...(raw.llm || {}) },
+    };
   }
 
   /**

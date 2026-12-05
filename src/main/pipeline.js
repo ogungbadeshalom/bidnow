@@ -121,12 +121,13 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
     // resume upload
     const uploadedResume = await uploadResume(page, profile.resumePath);
 
-    // custom questions: LLM if key present, else needs-attention
+    // custom questions: LLM if configured (settings or env), else needs-attention
     const unanswered = [];
     for (const q of customQuestions) {
       if (!q.required && q.type === 'text' && !String(q.label).trim()) continue;
-      const answer = await answerWithLlm(q, profile);
+      const answer = await answerWithLlm(q, profile, profile.llm);
       if (answer != null) {
+        log(`[llm] answered custom question "${q.label}" via LLM`);
         await fillField(page, q, answer);
         await humanDelay();
       } else if (q.required) {
@@ -135,7 +136,7 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
     }
 
     if (unanswered.length > 0) {
-      const reason = `needs attention: ${unanswered.length} required question(s) could not be answered confidently (set BIDNOW_LLM_KEY to auto-answer): ${unanswered.slice(0, 5).join('; ')}`;
+      const reason = `needs attention: ${unanswered.length} required question(s) could not be answered confidently (configure an LLM in Profile Data > AI, or set BIDNOW_LLM_KEY): ${unanswered.slice(0, 5).join('; ')}`;
       log(`[needs-attention] ${url} - ${reason}`);
       onStatus({ url, status: 'needs-attention', reason });
       await waitForResume();
