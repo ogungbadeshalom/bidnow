@@ -23,6 +23,38 @@
  *   local profile JSON and is only used by main-process LLM calls.
  */
 
+/**
+ * Result of parsing a resume file (see issue #11 / resume-parser module).
+ * Only fields actually found are set; missing ones are '' / [], and a
+ * malformed file yields all-empty fields rather than a thrown error.
+ * @typedef {Object} ParsedResume
+ * @property {string} fullName
+ * @property {string} email
+ * @property {string} phone
+ * @property {string} location
+ * @property {string} experienceSummary
+ * @property {string[]} skills
+ */
+
+/**
+ * Count the non-empty fields of a ParsedResume, for the renderer's
+ * "Parsed N fields from resume" confirmation. A skills array counts as one
+ * field when it has at least one entry. Returns 0 for an all-empty result.
+ * Kept here (shared) so main and renderer agree on the definition of "N".
+ * @param {ParsedResume} parsed
+ * @returns {number}
+ */
+function countParsedFields(parsed) {
+  if (!parsed || typeof parsed !== 'object') return 0;
+  const scalarFields = ['fullName', 'email', 'phone', 'location', 'experienceSummary'];
+  let count = 0;
+  for (const field of scalarFields) {
+    if (typeof parsed[field] === 'string' && parsed[field].trim() !== '') count += 1;
+  }
+  if (Array.isArray(parsed.skills) && parsed.skills.length > 0) count += 1;
+  return count;
+}
+
 const IPC = Object.freeze({
   // invoke channels (renderer -> main, request/response)
   PROFILE_GET: 'profile:get',
@@ -44,4 +76,13 @@ const IPC = Object.freeze({
  * @property {string} [reason]
  */
 
-module.exports = { IPC };
+// CommonJS export for main/preload/tests; also expose the helpers for the
+// plain-script renderer (no bundler). Both guards keep either environment happy.
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { IPC, countParsedFields };
+}
+// eslint-disable-next-line no-undef
+if (typeof window !== 'undefined' && !window.countParsedFields) {
+  // eslint-disable-next-line no-undef
+  window.countParsedFields = countParsedFields;
+}
