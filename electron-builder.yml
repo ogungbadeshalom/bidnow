@@ -1,0 +1,12 @@
+appId: com.bidnow.app
+productName: BidNow
+directories:
+  output: dist
+  buildResources: build
+files:
+  - src/**/*
+  - package.json
+win:
+  target:
+    - nsis
+  artifactName: ${productName}-Setup-${version}.${ext}

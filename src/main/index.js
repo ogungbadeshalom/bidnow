@@ -1,0 +1,73 @@
+'use strict';
+
+const path = require('path');
+const { app, BrowserWindow, ipcMain } = require('electron');
+const { IPC } = require('../shared/ipc');
+const { ProfileStore } = require('./profile-store');
+const { RunLog } = require('./run-log');
+const { runLinks, parseLinks } = require('./pipeline');
+
+let profileStore;
+let runLog;
+
+function userDataDir() {
+  // Keep test/dev data next to the app when a dir is provided; real app uses userData.
+  return process.env.BIDNOW_DATA_DIR || app.getPath('userData');
+}
+
+function registerIpc() {
+  ipcMain.handle(IPC.PROFILE_GET, () => profileStore.load());
+
+  ipcMain.handle(IPC.PROFILE_SAVE, (_event, profile) => profileStore.save(profile));
+
+  ipcMain.handle(IPC.LOG_GET, () => runLog.read());
+
+  ipcMain.handle(IPC.APPLY_RUN, async (_event, { text }) => {
+    const urls = parseLinks(text);
+    const sender = _event.sender;
+    runLog.write(`Apply run started with ${urls.length} link(s)`);
+    const onStatus = (update) => {
+      runLog.write(`[${update.status}] ${update.url}${update.reason ? ` - ${update.reason}` : ''}`);
+      if (!sender.isDestroyed()) sender.send(IPC.APPLY_STATUS, update);
+    };
+    // queue everything first so the UI shows the full list immediately
+    for (const url of urls) onStatus({ url, status: 'queued' });
+    await runLinks(urls, onStatus);
+    runLog.write('Apply run finished');
+    return { ok: true, count: urls.length };
+  });
+}
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 960,
+    height: 680,
+    title: 'BidNow',
+    icon: path.join(__dirname, '..', 'renderer', 'icon.svg'),
+    webPreferences: {
+      preload: path.join(__dirname, '..', 'preload', 'index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      // sandbox stays off so the preload can require src/shared/ipc.js;
+      // the renderer itself is fully sandboxed by contextIsolation+CSP
+      sandbox: false,
+    },
+  });
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+}
+
+app.whenReady().then(() => {
+  const dir = userDataDir();
+  profileStore = new ProfileStore(dir);
+  runLog = new RunLog(dir);
+  registerIpc();
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});

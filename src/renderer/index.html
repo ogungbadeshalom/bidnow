@@ -1,0 +1,46 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
+  <title>BidNow</title>
+  <link rel="icon" href="icon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <aside id="sidebar">
+    <div id="brand"><img src="icon.svg" alt="BidNow logo" width="22" height="22" /> BidNow</div>
+    <button class="tab active" data-tab="profile">Profile Data</button>
+    <button class="tab" data-tab="apply">Apply Now</button>
+  </aside>
+
+  <main id="content">
+    <section id="tab-profile">
+      <h1>Profile Data</h1>
+      <p class="hint">Saved locally on this machine. Nothing leaves your device.</p>
+      <form id="profile-form">
+        <label>Full name <input name="fullName" /></label>
+        <label>Email <input name="email" type="email" /></label>
+        <label>Phone <input name="phone" /></label>
+        <label>Location <input name="location" /></label>
+        <label>Resume path <input name="resumePath" placeholder="C:\resume.pdf" /></label>
+        <label>LinkedIn URL <input name="linkedinUrl" /></label>
+        <label>Portfolio URL <input name="portfolioUrl" /></label>
+        <label>Cover letter <textarea name="coverLetter" rows="4"></textarea></label>
+        <button type="submit" id="save-profile">Save Profile</button>
+        <span id="profile-status" class="status"></span>
+      </form>
+    </section>
+
+    <section id="tab-apply" hidden>
+      <h1>Apply Now</h1>
+      <p class="hint">One job link per line.</p>
+      <textarea id="links" rows="8" placeholder="https://jobs.lever.co/company/role&#10;https://boards.greenhouse.io/company/jobs/123"></textarea>
+      <button id="apply-now">Apply Now</button>
+      <ul id="link-statuses"></ul>
+    </section>
+  </main>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
