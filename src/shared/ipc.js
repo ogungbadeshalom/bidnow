@@ -55,6 +55,32 @@ function countParsedFields(parsed) {
   return count;
 }
 
+/**
+ * Build the status message after parsing a resume into the profile form.
+ * Distinguishes "parser extracted N fields" from "fields were skipped because
+ * they were already filled" (issue #19): the extraction count is always
+ * reported, even when nothing was written into empty inputs, so pre-filled
+ * profiles never see "found nothing new" after a successful parse.
+ * @param {ParsedResume} parsed
+ * @param {number} filled how many extracted fields were written into empty inputs
+ * @returns {string}
+ */
+function buildParseStatusMessage(parsed, filled) {
+  const extracted = countParsedFields(parsed);
+  if (extracted === 0) {
+    const skillsCount = parsed && Array.isArray(parsed.skills) ? parsed.skills.length : 0;
+    return `Parsed resume but found nothing (skills found: ${skillsCount})`;
+  }
+  const skipped = Math.max(extracted - filled, 0);
+  let msg = `Parsed ${extracted} field${extracted === 1 ? '' : 's'} from resume`;
+  if (filled === 0) {
+    msg += ` — all ${extracted} already filled, nothing overwritten`;
+  } else if (skipped > 0) {
+    msg += ` — ${skipped} already filled`;
+  }
+  return msg + ' — review and correct before saving';
+}
+
 const IPC = Object.freeze({
   // invoke channels (renderer -> main, request/response)
   PROFILE_GET: 'profile:get',
@@ -79,10 +105,15 @@ const IPC = Object.freeze({
 // CommonJS export for main/preload/tests; also expose the helpers for the
 // plain-script renderer (no bundler). Both guards keep either environment happy.
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { IPC, countParsedFields };
+  module.exports = { IPC, countParsedFields, buildParseStatusMessage };
 }
 // eslint-disable-next-line no-undef
 if (typeof window !== 'undefined' && !window.countParsedFields) {
   // eslint-disable-next-line no-undef
   window.countParsedFields = countParsedFields;
+}
+// eslint-disable-next-line no-undef
+if (typeof window !== 'undefined' && !window.buildParseStatusMessage) {
+  // eslint-disable-next-line no-undef
+  window.buildParseStatusMessage = buildParseStatusMessage;
 }

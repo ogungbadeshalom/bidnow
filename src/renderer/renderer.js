@@ -1,6 +1,6 @@
 'use strict';
 
-/* global bidnow, countParsedFields */
+/* global bidnow, buildParseStatusMessage */
 
 // --- tab switching ---
 const tabs = document.querySelectorAll('.tab');
@@ -73,10 +73,9 @@ document.getElementById('parse-resume').addEventListener('click', async () => {
       filled++;
     }
   }
-  const skillsCount = Array.isArray(result.skills) ? result.skills.length : 0;
-  status.textContent = filled
-    ? `Parsed ${filled + (skillsCount ? 1 : 0)} fields from resume — review and correct before saving`
-    : `Parsed resume but found nothing new (skills found: ${skillsCount})`;
+  // always report the parser's extraction count (issue #19) — pre-filled
+  // fields are skipped, not "found nothing"
+  status.textContent = buildParseStatusMessage(result, filled);
 });
 
 // --- AI: test connection ---
