@@ -87,6 +87,21 @@ button[type="submit"]:hover, #apply-now:hover { background: var(--accent-hover);
 button:disabled { opacity: 0.6; cursor: default; }
 .status { font-size: 13px; color: var(--muted); margin-left: 8px; }
 
+.resume-picker { display: flex; flex-direction: column; gap: 6px; }
+.resume-picker .resume-actions { display: flex; gap: 8px; align-items: center; }
+.resume-picker button {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  width: fit-content;
+}
+.resume-picker button:hover { border-color: var(--accent); }
+
 #links { width: 100%; max-width: 640px; margin: 10px 0; display: block; }
 #apply-now { display: block; }
 
