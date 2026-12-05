@@ -49,6 +49,14 @@ contextBridge.exposeInMainWorld('bidnow', {
   pickResume: () => ipcRenderer.invoke(IPC.RESUME_PICK),
 
   /**
+   * Parse the resume at the given absolute path into profile fields.
+   * Malformed/missing files resolve to an all-empty ParsedResume, never reject.
+   * @param {string} filePath
+   * @returns {Promise<import('../shared/ipc').ParsedResume>}
+   */
+  parseResume: (filePath) => ipcRenderer.invoke(IPC.RESUME_PARSE, filePath),
+
+  /**
    * Subscribe to per-link status updates.
    * @param {(update: import('../shared/ipc').LinkStatusUpdate) => void} cb
    * @returns {() => void} unsubscribe

@@ -86,6 +86,7 @@ button[type="submit"], #apply-now {
 button[type="submit"]:hover, #apply-now:hover { background: var(--accent-hover); }
 button:disabled { opacity: 0.6; cursor: default; }
 .status { font-size: 13px; color: var(--muted); margin-left: 8px; }
+.resume-parse-status { margin-left: 0; margin-top: -8px; color: var(--status-submitted); }
 
 .resume-picker { display: flex; flex-direction: column; gap: 6px; }
 .resume-picker .resume-actions { display: flex; gap: 8px; align-items: center; }

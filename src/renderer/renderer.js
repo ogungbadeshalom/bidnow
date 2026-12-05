@@ -1,6 +1,6 @@
 'use strict';
 
-/* global bidnow */
+/* global bidnow, countParsedFields */
 
 // --- tab switching ---
 const tabs = document.querySelectorAll('.tab');

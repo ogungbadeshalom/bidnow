@@ -13,6 +13,11 @@ let profileStore;
 let runLog;
 let resumeResolve = null;
 
+/** All-empty parse result matching the ParsedResume typedef in shared/ipc.js. */
+function emptyParsedResume() {
+  return { fullName: '', email: '', phone: '', location: '', experienceSummary: '', skills: [] };
+}
+
 function userDataDir() {
   // Keep test/dev data next to the app when a dir is provided; real app uses userData.
   return process.env.BIDNOW_DATA_DIR || app.getPath('userData');
@@ -25,22 +30,18 @@ function registerIpc() {
 
   ipcMain.handle(IPC.LOG_GET, () => runLog.read());
 
-  // Native file picker for the resume. Runs in main because only main can
-  // open OS dialogs and return a real filesystem path. Cancelled dialog
-  // resolves to null so the renderer leaves the field untouched.
-  ipcMain.handle(IPC.RESUME_PICK, async (event) => {
-    const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
-      title: 'Select resume',
-      filters: [{ name: 'Resume', extensions: ['pdf', 'docx', 'doc'] }],
-      properties: ['openFile'],
-    });
-    if (result.canceled || result.filePaths.length === 0) return null;
-    return result.filePaths[0];
+  // Parse the resume at the given path into profile fields. Runs in main
+  // (file I/O + parsing stay off the renderer); malformed files return an
+  // empty parse result, never a thrown error to the renderer.
+  ipcMain.handle(IPC.RESUME_PARSE, async (_event, filePath) => {
+    if (typeof filePath !== 'string' || filePath.trim() === '') return emptyParsedResume();
+    try {
+      const parsed = await parseResume(filePath);
+      return parsed && typeof parsed === 'object' ? parsed : emptyParsedResume();
+    } catch {
+      return emptyParsedResume();
+    }
   });
-
-  // Resume parsing runs in main (file I/O); returns parsed fields or an
-  // error message — never throws.
-  ipcMain.handle(IPC.RESUME_PARSE, (_event, filePath) => parseResume(filePath));
 
   // One cheap LLM connectivity call. Runs in main so the API key never
   // reaches the renderer; env vars override whatever was typed.
