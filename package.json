@@ -12,13 +12,17 @@
     "dist": "npm run build-icon && electron-builder --win"
   },
   "devDependencies": {
+    "docx": "^9.16.2",
     "electron": "^33.4.11",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^25.1.8",
+    "pdf-lib": "^1.17.1"
   },
   "allowScripts": {
     "electron@33.4.11": true
   },
   "dependencies": {
+    "mammoth": "^1.13.1",
+    "pdf-parse": "^2.4.5",
     "playwright": "^1.65.2"
   }
 }
