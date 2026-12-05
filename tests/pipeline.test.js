@@ -105,6 +105,173 @@ test('runLinks with fake browser: submits when everything works', async () => {
   assert.equal(browser.__events.includes('browser:closed'), false, 'injected browser is not closed');
 });
 
+/**
+ * Page simulating a form with a required <select> (Location) whose options do
+ * NOT contain the profile's location, plus a fillable email input.
+ */
+function selectFormBrowser(optionLabels) {
+  const calls = { selectOption: [], fill: [] };
+  const page = {
+    setDefaultTimeout() {},
+    async goto() {},
+    url: () => 'https://boards.greenhouse.io/embed/job_app?token=x',
+    async title() {
+      return 'Apply — Greenhouse';
+    },
+    async waitForLoadState() {},
+    locator(sel) {
+      const isBody = sel === 'body';
+      const isSelect =
+        sel.includes('location') ||
+        (sel.startsWith('#') && optionLabels && sel !== '#email' && sel !== 'form input:not([type=hidden]), form textarea, form [role="textbox"]');
+      const self = {
+        async innerText() {
+          return '';
+        },
+        async isVisible() {
+          return !isBody && sel !== 'form input:not([type=hidden]), form textarea, form [role="textbox"]';
+        },
+        async count() {
+          return 1;
+        },
+        async click() {},
+        async fill(v) {
+          calls.fill.push([sel, v]);
+        },
+        async selectOption(o) {
+          calls.selectOption.push([sel, o]);
+        },
+        async allTextContents() {
+          if (sel.includes('option')) return optionLabels || [];
+          return [];
+        },
+        async setInputFiles() {},
+        locator(sub) {
+          return self._sub(sub);
+        },
+        _sub(sub) {
+          // sub-locator for <option> elements inside the select
+          const subObj = {
+            async allTextContents() {
+              return optionLabels || [];
+            },
+          };
+          return subObj;
+        },
+        first() {
+          return self;
+        },
+      };
+      // route option sub-locator through _sub
+      const origLocator = self.locator;
+      self.locator = (sub) => (sub === 'option' ? self._sub(sub) : origLocator(sub));
+      return self;
+    },
+    async evaluate() {
+      return [
+        { id: 'email', type: 'email', label: 'Email', placeholder: '', name: 'email', required: true, visible: true },
+        { id: 'location', type: 'select', label: 'Location', placeholder: '', name: 'location', required: true, visible: true },
+      ];
+    },
+    async close() {},
+  };
+  const context = { newPage: async () => page };
+  const browser = { newContext: async () => context, close: async () => {}, __page: page, __calls: calls };
+  return browser;
+}
+
+test('bug 1: select with no matching option is skipped, not filled with an arbitrary option', async () => {
+  const browser = selectFormBrowser(['Select…', 'France', 'Germany']);
+  const updates = [];
+  await runLinks(['https://boards.greenhouse.io/x'], (u) => updates.push(u), {
+    browser,
+    profile: { email: 'a@b.co', location: 'Lagos, Nigeria' },
+  });
+  assert.equal(browser.__calls.selectOption.length, 0, 'selectOption must never fire with an arbitrary fallback');
+  const last = updates[updates.length - 1];
+  assert.equal(last.status, 'needs-attention');
+  assert.match(last.reason, /Location/);
+});
+
+function optionalSelectBrowser() {
+  const calls = { selectOption: [], fill: [] };
+  const page = {
+    setDefaultTimeout() {},
+    async goto() {},
+    url: () => 'https://boards.greenhouse.io/embed/job_app?token=x',
+    async title() {
+      return 'Apply — Greenhouse';
+    },
+    async waitForLoadState() {},
+    locator() {
+      const self = {
+        async innerText() {
+          return 'Your application was successfully submitted. Thank you!';
+        },
+        async isVisible() {
+          return false;
+        },
+        async count() {
+          return 1;
+        },
+        async click() {},
+        async fill() {},
+        async selectOption(o) {
+          calls.selectOption.push(o);
+        },
+        async allTextContents() {
+          return [];
+        },
+        async setInputFiles() {},
+        locator() {
+          return { async allTextContents() { return ['Yes', 'No']; }, first() { return this; } };
+        },
+        first() {
+          return self;
+        },
+      };
+      return self;
+    },
+    async evaluate() {
+      return [
+        { id: 'q_referral', type: 'select', label: 'How did you hear about us?', placeholder: '', name: 'q_referral', required: false, visible: true },
+      ];
+    },
+    async close() {},
+  };
+  const context = { newPage: async () => page };
+  const browser = { newContext: async () => context, close: async () => {}, __calls: calls };
+  return browser;
+}
+
+test('bug 2: optional select custom question is skipped even when an LLM is configured', async () => {
+  const prevKey = process.env.BIDNOW_LLM_KEY;
+  const prevFetch = globalThis.fetch;
+  process.env.BIDNOW_LLM_KEY = 'test-key';
+  let llmCalls = 0;
+  globalThis.fetch = async () => {
+    llmCalls += 1;
+    return {
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: '{"answer": "Yes"}' } }] }),
+    };
+  };
+  try {
+    const browser = optionalSelectBrowser();
+    const updates = [];
+    await runLinks(['https://boards.greenhouse.io/x'], (u) => updates.push(u), {
+      browser,
+      profile: { email: 'a@b.co', llm: { apiKey: 'test-key' } },
+    });
+    assert.equal(llmCalls, 0, 'optional select question must not be sent to the LLM');
+    assert.equal(browser.__calls.selectOption.length, 0, 'free text must never be fed into a select');
+  } finally {
+    if (prevKey === undefined) delete process.env.BIDNOW_LLM_KEY;
+    else process.env.BIDNOW_LLM_KEY = prevKey;
+    globalThis.fetch = prevFetch;
+  }
+});
+
 test('runLinks: one failing link does not kill the run', async () => {
   const browser = fakeBrowser();
   const page = browser.__page;

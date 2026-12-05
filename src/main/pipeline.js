@@ -112,21 +112,42 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
 
     const { matches, customQuestions } = mapFields(fields, profile);
 
-    // fill confident matches with human-like pacing
+    // fill confident matches with human-like pacing; a select with no
+    // matching option is never filled with an arbitrary option
+    const unfilledRequired = [];
     for (const m of matches) {
-      await fillField(page, m.field, m.value);
+      const filled = await fillField(page, m.field, m.value);
+      if (!filled && m.field.required) {
+        unfilledRequired.push(m.field.label || m.field.id);
+      }
       await humanDelay();
     }
 
     // resume upload
     const uploadedResume = await uploadResume(page, profile.resumePath);
 
-    // custom questions: LLM if configured (settings or env), else needs-attention
-    const unanswered = [];
+    // custom questions: LLM if configured (settings or env), else needs-attention.
+    // Optional questions are only answered when confidently fillable: optional
+    // selects are skipped entirely (LLM free text must never reach a select).
+    const unanswered = [...unfilledRequired];
     for (const q of customQuestions) {
-      if (!q.required && q.type === 'text' && !String(q.label).trim()) continue;
+      if (!q.required && q.type === 'select') {
+        log(`[skip] optional select "${q.label || q.id}" left unanswered`);
+        continue;
+      }
       const answer = await answerWithLlm(q, profile, profile.llm);
       if (answer != null) {
+        if (q.type === 'select') {
+          // select-type questions only accept a real option label
+          const filled = await fillField(page, q, answer);
+          if (filled) {
+            log(`[llm] answered custom question "${q.label}" via LLM`);
+            await humanDelay();
+          } else if (q.required) {
+            unanswered.push(q.label || q.id);
+          }
+          continue;
+        }
         log(`[llm] answered custom question "${q.label}" via LLM`);
         await fillField(page, q, answer);
         await humanDelay();
@@ -232,18 +253,22 @@ async function extractLiveFields(page) {
   });
 }
 
+/** @returns {Promise<boolean>} true when the field was actually filled/selected */
 async function fillField(page, field, value) {
   const sel = selectorFor(field);
   const el = page.locator(sel).first();
-  if (!(await el.isVisible().catch(() => false))) return;
+  if (!(await el.isVisible().catch(() => false))) return false;
   if (field.type === 'select') {
-    const options = await el.locator('option').allTextContents();
-    const pick = options.find((o) => o && o.toLowerCase().includes(String(value).toLowerCase())) || options[1] || options[0];
-    if (pick) await el.selectOption({ label: pick }).catch(() => {});
-    return;
+    const options = await el.locator('option').allTextContents().catch(() => []);
+    // never guess: only select an option whose text confidently matches
+    const pick = options.find((o) => o && o.toLowerCase().includes(String(value).toLowerCase()));
+    if (!pick) return false;
+    await el.selectOption({ label: pick }).catch(() => {});
+    return true;
   }
   await el.click().catch(() => {});
   await el.fill(String(value)).catch(() => {});
+  return true;
 }
 
 function cssEscape(s) {
