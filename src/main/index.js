@@ -1,7 +1,7 @@
 'use strict';
 
 const path = require('path');
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const { IPC } = require('../shared/ipc');
 const { ProfileStore } = require('./profile-store');
 const { RunLog } = require('./run-log');
@@ -24,6 +24,19 @@ function registerIpc() {
   ipcMain.handle(IPC.PROFILE_SAVE, (_event, profile) => profileStore.save(profile));
 
   ipcMain.handle(IPC.LOG_GET, () => runLog.read());
+
+  // Native file picker for the resume. Runs in main because only main can
+  // open OS dialogs and return a real filesystem path. Cancelled dialog
+  // resolves to null so the renderer leaves the field untouched.
+  ipcMain.handle(IPC.RESUME_PICK, async (event) => {
+    const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
+      title: 'Select resume',
+      filters: [{ name: 'Resume', extensions: ['pdf', 'docx', 'doc'] }],
+      properties: ['openFile'],
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return result.filePaths[0];
+  });
 
   // Resume parsing runs in main (file I/O); returns parsed fields or an
   // error message — never throws.

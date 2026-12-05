@@ -42,6 +42,13 @@ contextBridge.exposeInMainWorld('bidnow', {
   testLlm: (settings) => ipcRenderer.invoke(IPC.LLM_TEST, settings),
 
   /**
+   * Open the native resume file picker. Resolves to the absolute path of the
+   * chosen file, or null when the dialog was cancelled.
+   * @returns {Promise<string|null>}
+   */
+  pickResume: () => ipcRenderer.invoke(IPC.RESUME_PICK),
+
+  /**
    * Subscribe to per-link status updates.
    * @param {(update: import('../shared/ipc').LinkStatusUpdate) => void} cb
    * @returns {() => void} unsubscribe

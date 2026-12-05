@@ -23,9 +23,18 @@
         <label>Email <input name="email" type="email" /></label>
         <label>Phone <input name="phone" /></label>
         <label>Location <input name="location" /></label>
-        <label>Resume path <input name="resumePath" placeholder="C:\resume.pdf" /></label>
-        <button type="button" id="parse-resume">Parse resume into fields</button>
-        <span id="parse-status" class="status"></span>
+        <label>Resume
+          <div class="resume-picker">
+            <input name="resumePath" placeholder="C:\resume.pdf" />
+            <div class="resume-actions">
+              <button type="button" id="upload-resume">Upload Resume</button>
+              <button type="button" id="clear-resume" hidden>Clear</button>
+              <button type="button" id="parse-resume">Parse resume into fields</button>
+              <span id="parse-status" class="status"></span>
+              <span id="resume-file-name" class="hint-inline"></span>
+            </div>
+          </div>
+        </label>
         <label>LinkedIn URL <input name="linkedinUrl" /></label>
         <label>Portfolio URL <input name="portfolioUrl" /></label>
         <label>Cover letter <textarea name="coverLetter" rows="4"></textarea></label>

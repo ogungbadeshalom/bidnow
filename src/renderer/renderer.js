@@ -29,6 +29,7 @@ bidnow.getProfile().then((profile) => {
   form.elements.llmModel.value = savedLlm.model || '';
   // never echo the key back into the DOM; empty means "keep saved key"
   form.elements.llmApiKey.value = '';
+  syncResumeDisplay();
 });
 
 form.addEventListener('submit', async (e) => {
@@ -89,6 +90,32 @@ document.getElementById('test-llm').addEventListener('click', async () => {
   });
   status.textContent = result.ok ? 'Connection OK' : `Failed: ${result.error || 'unknown error'}`;
 });
+
+// --- resume file picker ---
+const resumeInput = form.elements.resumePath;
+const resumeFileName = document.getElementById('resume-file-name');
+const clearResumeBtn = document.getElementById('clear-resume');
+
+function syncResumeDisplay() {
+  const value = resumeInput.value.trim();
+  // show file name only, never the full path
+  resumeFileName.textContent = value ? value.split(/[\\/]/).pop() : '';
+  clearResumeBtn.hidden = !value;
+}
+
+document.getElementById('upload-resume').addEventListener('click', async () => {
+  const filePath = await bidnow.pickResume();
+  if (!filePath) return; // dialog cancelled
+  resumeInput.value = filePath;
+  syncResumeDisplay();
+});
+
+clearResumeBtn.addEventListener('click', () => {
+  resumeInput.value = '';
+  syncResumeDisplay();
+});
+
+resumeInput.addEventListener('input', syncResumeDisplay);
 
 // --- apply now ---
 const linksBox = document.getElementById('links');
