@@ -18,6 +18,9 @@ contextBridge.exposeInMainWorld('bidnow', {
   /** @param {string} text textarea content, one link per line */
   applyNow: (text) => ipcRenderer.invoke(IPC.APPLY_RUN, { text }),
 
+  /** Resume the paused run after handling a needs-attention link manually. */
+  resumeApply: () => ipcRenderer.invoke(IPC.APPLY_RESUME),
+
   /** @returns {Promise<string>} full run log */
   getRunLog: () => ipcRenderer.invoke(IPC.LOG_GET),
 
