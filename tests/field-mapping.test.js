@@ -100,6 +100,23 @@ test('mapFields: invisible fields are skipped', () => {
   assert.equal(matches.length, 0);
 });
 
+test('mapFields: fullName does not match labels merely ending in "name"', () => {
+  const html = `
+    <form>
+      <label for="c">Company name</label><input id="c" type="text">
+      <label for="s">School name</label><input id="s" type="text">
+      <label for="r">Reference name</label><input id="r" type="text">
+      <label for="f">Full name</label><input id="f" type="text">
+    </form>`;
+  const fields = extractFields(html).map((f) => ({ ...f, visible: true }));
+  const { matches } = mapFields(fields, PROFILE);
+  const byId = Object.fromEntries(matches.map((m) => [m.field.id, m]));
+  assert.equal(byId.f.value, 'Ada Lovelace', 'Full name still maps to fullName');
+  for (const id of ['c', 's', 'r']) {
+    assert.ok(!byId[id] || byId[id].confidence < 0.5, `${id} must not map to fullName`);
+  }
+});
+
 test('splitName handles single-part and empty names', () => {
   assert.deepEqual(splitName('Cher'), { first: 'Cher', last: '' });
   assert.deepEqual(splitName(''), { first: '', last: '' });
