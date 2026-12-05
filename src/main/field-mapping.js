@@ -91,8 +91,14 @@ function scoreField(field, candidate) {
     else if (hay(field.placeholder).includes(t)) best = Math.max(best, 0.7);
     else if (hay(field.name).includes(t)) best = Math.max(best, 0.6);
   }
-  // generic 'name' token must not win over a more specific candidate
-  if (candidate.key === 'fullName' && best > 0 && (hay(field.label) || hay(field.name)).match(/\b(first|last)\b/)) {
+  // generic 'name' token must not win over a more specific candidate:
+  // labels naming someone/something else ("Company name", "School name",
+  // "First name") are not the applicant's full name
+  if (
+    candidate.key === 'fullName' &&
+    best > 0 &&
+    (hay(field.label) + ' ' + hay(field.name)).match(/\b(first|last|company|school|organization|organisation|reference|emergency|contact|account|user|business)\b/)
+  ) {
     best *= 0.3;
   }
   // type hints are a weak floor
