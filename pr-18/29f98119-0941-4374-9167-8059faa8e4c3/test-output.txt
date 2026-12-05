@@ -1,0 +1,12 @@
+✔ empty file returns empty result (1.431ms)
+✔ missing pdf-parse dependency surfaces a setup error, not a silent empty parse (3.1693ms)
+✔ missing file returns empty result, never throws (11.4847ms)
+✔ missing path returns empty result (0.3776ms)
+✔ resume resumeResume with no skills section returns empty skills (4.0902ms)
+✔ RESUME_PICK channel is namespaced and included in the contract (2.7062ms)
+✔ main handles RESUME_PICK with a filtered native file dialog (1.2984ms)
+✔ preload exposes pickResume via the shared contract only (1.1788ms)
+✔ renderer fills resumePath from pickResume and shows only the file name (54.5727ms)
+ℹ tests 64
+ℹ pass 64
+ℹ fail 0
