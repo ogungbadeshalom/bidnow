@@ -5,8 +5,11 @@
   "main": "src/main/index.js",
   "type": "commonjs",
   "scripts": {
+    "postinstall": "node scripts/ensure-electron.js",
+    "predev": "node scripts/ensure-electron.js",
     "dev": "electron .",
     "start": "electron .",
+    "prestart": "node scripts/ensure-electron.js",
     "test": "node --test tests/",
     "build-icon": "electron scripts/make-icon.js",
     "dist": "npm run build-icon && electron-builder --win"
