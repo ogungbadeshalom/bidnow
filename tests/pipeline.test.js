@@ -272,6 +272,129 @@ test('bug 2: optional select custom question is skipped even when an LLM is conf
   }
 });
 
+/**
+ * Fake page for a simple form with NO custom questions: with a working resume
+ * upload the run should reach 'submitted'. Here the file input exists but
+ * setInputFiles throws — uploadResume() must not report success.
+ */
+function fakeBrowserWithBrokenResumeUpload({ uploadThrows = true } = {}) {
+  const events = [];
+  const fileInput = {
+    async isVisible() {
+      return false; // hidden file inputs are normal and still accept files
+    },
+    async count() {
+      return 1;
+    },
+    async setInputFiles() {
+      if (uploadThrows) {
+        events.push('resume:setInputFiles:threw');
+        throw new Error('setInputFiles: target closed');
+      }
+      events.push('resume:uploaded');
+    },
+  };
+  const page = {
+    setDefaultTimeout() {},
+    async goto() {},
+    url: () => 'https://boards.greenhouse.io/embed/job_app?token=x',
+    async title() {
+      return 'Apply — Greenhouse';
+    },
+    async waitForLoadState() {},
+    locator(sel) {
+      if (sel === 'input[type="file"]') return { first: () => fileInput };
+      return {
+        async innerText() {
+          return 'Thanks for your application!';
+        },
+        async isVisible() {
+          return true; // submit buttons are visible
+        },
+        async count() {
+          return 0;
+        },
+        async click() {
+          events.push('submit:clicked');
+        },
+        async fill() {},
+        async selectOption() {},
+        async allTextContents() {
+          return [];
+        },
+        first() {
+          return this;
+        },
+      };
+    },
+    async evaluate() {
+      return [
+        { id: 'email', type: 'email', label: 'Email', placeholder: '', name: 'email', required: true, visible: true },
+      ];
+    },
+    async close() {},
+  };
+  const context = { newPage: async () => page };
+  return {
+    newContext: async () => context,
+    close: async () => {},
+    __page: page,
+    __events: events,
+  };
+}
+
+test('uploadResume failure is surfaced: setInputFiles throwing must not report success', async () => {
+  const browser = fakeBrowserWithBrokenResumeUpload();
+  const updates = [];
+  await runLinks(['https://boards.greenhouse.io/x'], (u) => updates.push(u), {
+    browser,
+    profile: { email: 'a@b.co', resumePath: 'C:/resume.pdf' },
+  });
+  const last = updates[updates.length - 1];
+  assert.notEqual(last.status, 'submitted', 'must not claim submitted when the resume never attached');
+  assert.match(last.reason, /resume/i);
+});
+
+test('uploadResume success path: hidden file input + working setInputFiles reaches submitted', async () => {
+  const browser = fakeBrowserWithBrokenResumeUpload({ uploadThrows: false });
+  const updates = [];
+  await runLinks(['https://boards.greenhouse.io/x'], (u) => updates.push(u), {
+    browser,
+    profile: { email: 'a@b.co', resumePath: 'C:/resume.pdf' },
+  });
+  assert.deepEqual(updates.map((u) => u.status), ['filling', 'submitted']);
+  assert.ok(browser.__events.includes('resume:uploaded'));
+});
+
+test('uploadResume failure is surfaced: no file input on page must not report success', async () => {
+  const browser = fakeBrowserWithBrokenResumeUpload();
+  // simulate a form with no file input at all
+  const page = browser.__page;
+  const noFileInput = {
+    async isVisible() {
+      return false;
+    },
+    async count() {
+      return 0;
+    },
+    async setInputFiles() {
+      throw new Error('should not be called');
+    },
+  };
+  noFileInput.first = () => noFileInput;
+  const origLocator = page.locator.bind(page);
+  page.locator = (sel) => (sel === 'input[type="file"]' ? noFileInput : origLocator(sel));
+
+  const updates = [];
+  await runLinks(['https://boards.greenhouse.io/x'], (u) => updates.push(u), {
+    browser,
+    profile: { email: 'a@b.co', resumePath: 'C:/resume.pdf' },
+  });
+  const last = updates[updates.length - 1];
+  assert.notEqual(last.status, 'submitted', 'must not claim submitted when no file input exists');
+  assert.match(last.reason, /resume/i);
+});
+
 test('runLinks: one failing link does not kill the run', async () => {
   const browser = fakeBrowser();
   const page = browser.__page;

@@ -123,8 +123,17 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
       await humanDelay();
     }
 
-    // resume upload
-    const uploadedResume = await uploadResume(page, profile.resumePath);
+    // resume upload: when the user set a resumePath, a failed/missing upload
+    // must not proceed silently to submit — surface it and pause for the user
+    const uploadedResume = await uploadResume(page, profile.resumePath, log);
+    if (profile.resumePath && !uploadedResume) {
+      const reason =
+        'needs attention: resume upload failed (no file input found on the page or setInputFiles errored) — attach the resume manually in the open window, then click Resume';
+      log(`[needs-attention] ${url} - ${reason}`);
+      onStatus({ url, status: 'needs-attention', reason });
+      await waitForResume();
+      return;
+    }
 
     // custom questions: LLM if configured (settings or env), else needs-attention.
     // Optional questions are only answered when confidently fillable: optional
@@ -279,12 +288,28 @@ function selectorFor(field) {
   return `#${cssEscape(field.id)}, [name="${field.id}"]`;
 }
 
-async function uploadResume(page, resumePath) {
+/**
+ * Uploads the resume into the first file input on the page.
+ * File inputs are usually hidden (styled dropzones), so presence is judged by
+ * count only — never by isVisible. Returns true only on real success; returns
+ * false when no file input exists or setInputFiles throws. Never swallows the
+ * error: the caller surfaces a failed upload instead of submitting without it.
+ */
+async function uploadResume(page, resumePath, log) {
   if (!resumePath) return false;
   const input = page.locator('input[type="file"]').first();
-  if (!(await input.isVisible().catch(() => false)) && (await input.count()) === 0) return false;
-  await input.setInputFiles(resumePath).catch(() => null);
-  return true;
+  if ((await input.count().catch(() => 0)) === 0) {
+    log && log('[resume] no file input found on the page — resume not uploaded');
+    return false;
+  }
+  try {
+    await input.setInputFiles(resumePath);
+    log && log('[resume] uploaded successfully');
+    return true;
+  } catch (err) {
+    log && log(`[resume] setInputFiles failed: ${err && err.message ? err.message : String(err)}`);
+    return false;
+  }
 }
 
 async function clickSubmit(page) {
