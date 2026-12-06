@@ -112,5 +112,7 @@ test('issue 44: ATS detected, no apply click -> reason still names the ATS and s
   const last = updates[updates.length - 1];
   assert.equal(last.status, 'needs-attention');
   assert.match(last.reason, /Lever/i, 'reason must name the detected ATS');
-  assert.match(last.reason, /retry/i, 'reason must suggest a retry');
+  // issue #43 reworded the retry suggestion to "try again" in the
+  // detected-ATS no-apply-click branch — accept either phrasing.
+  assert.match(last.reason, /retry|try again/i, 'reason must suggest a retry');
 });
