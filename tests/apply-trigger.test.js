@@ -124,5 +124,5 @@ test('issue 31: clicked apply trigger but no form appeared reports the specific 
   assert.ok(browser.__events.includes('apply:clicked'), 'apply trigger must have been clicked');
   const last = updates[updates.length - 1];
   assert.equal(last.status, 'needs-attention');
-  assert.match(last.reason, /clicked apply trigger but no form appeared/i);
+  assert.match(last.reason, /apply trigger was clicked/i);
 });

@@ -28,6 +28,8 @@ const { answerWithLlm } = require('./llm');
 const HUMAN_DELAY_MIN = 120;
 const HUMAN_DELAY_MAX = 480;
 const NAV_TIMEOUT = 45000;
+// openApplicationForm polls for the form: 20 attempts x ~0.8s average delay
+const FORM_POLL_SECONDS = 16;
 
 // page text snippets that mean "we are blocked, do not guess"
 const BLOCKED_PATTERNS = [
@@ -119,9 +121,14 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
 
     const fields = await extractLiveFields(formFrame);
     if (fields.length === 0) {
-      const reason = clickedApply
-        ? 'clicked apply trigger but no form appeared (the form may need a login or the page structure is unknown)'
-        : 'no form fields found on the page (unknown page structure or the form did not load)';
+      // issue #44: surface the useful diagnostics instead of a generic
+      // fallback — which ATS was detected, whether an apply trigger was
+      // clicked, how long the form poll waited, and a suggestion to retry
+      const atsName = ats === 'generic' ? 'no known ATS' : ats;
+      const reason =
+        `no form fields found — ATS detected: ${atsName}` +
+        (clickedApply ? ', apply trigger was clicked' : ', no apply trigger was clicked') +
+        `, waited ~${FORM_POLL_SECONDS}s for the form to appear (the form may need a login or the page structure is unknown) — check the open window and retry`;
       log(`[needs-attention] ${url} - ${reason}`);
       onStatus({ url, status: 'needs-attention', reason });
       await waitForResume();
