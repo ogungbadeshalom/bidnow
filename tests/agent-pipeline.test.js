@@ -46,6 +46,35 @@ test('agent mode: a throwing sidecar marks the link failed and the run continues
   assert.equal(final[1].status, 'needs-attention'); // empty fill -> pause for manual review
 });
 
+test('agent mode: waits for Resume (and sidecar done) before continuing to the next link', async () => {
+  const updates = [];
+  const events = [];
+  const runImpl = async (req) => {
+    events.push(`fill:${req.url}`);
+    return {
+      ok: true,
+      filled: [{ label: 'Name', value: 'Test User' }],
+      notes: '',
+      // real bridge keeps the browser alive; done() closes it after Resume
+      done: async () => { events.push('done'); },
+    };
+  };
+  await runAgentLinks(['https://a.com/1', 'https://a.com/2'], (u) => updates.push(u), {
+    profile: {},
+    sidecar: { runImpl },
+    waitForResume: async () => { events.push('resume'); },
+  });
+  assert.deepEqual(events, [
+    'fill:https://a.com/1',
+    'resume',
+    'done',
+    'fill:https://a.com/2',
+    // the last link pauses too — its browser stays open until Resume
+    'resume',
+    'done',
+  ]);
+});
+
 test('agent mode: empty filled list without notes tells the user to fill manually', async () => {
   const updates = [];
   const runImpl = async () => ({ ok: true, filled: [] });

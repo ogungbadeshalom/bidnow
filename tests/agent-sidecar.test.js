@@ -18,8 +18,10 @@ function fakeSpawn(script) {
         write: (d) => { calls.stdin = d; },
         end: (d) => { if (d) calls.stdin = d; calls.stdinEnded = true; },
         on: (ev, fn) => { listeners[`in:${ev}`] = fn; },
+        once: (ev, fn) => { listeners[`inOnce:${ev}`] = fn; },
       },
       on: (ev, fn) => { listeners[ev] = fn; },
+      once: (ev, fn) => { listeners[`once:${ev}`] = fn; },
       kill: () => { calls.killCalls = calls.killCalls || []; calls.killCalls.push('kill'); },
       _killCalls: () => calls.killCalls || [],
       // replay the script asynchronously
@@ -27,14 +29,18 @@ function fakeSpawn(script) {
         setTimeout(() => script({
           out: (d) => listeners['out:data'] && listeners['out:data'](Buffer.from(d)),
           err: (d) => listeners['err:data'] && listeners['err:data'](Buffer.from(d)),
-          close: (code) => listeners.close && listeners.close(code),
+          close: (code) => {
+            if (listeners.close) listeners.close(code);
+            if (listeners['once:close']) listeners['once:close'](code);
+          },
           error: (e) => listeners.error && listeners.error(e),
           calls,
         }), 0);
       },
     };
-    // run the script once stdin is ended (the bridge writes then ends)
-    child.stdin.end = ((orig) => (d) => { if (d) calls.stdin = d; orig(); calls.stdinEnded = true; child._run(); })(child.stdin.end);
+    // run the script once the request is written (the bridge keeps stdin open
+    // after the write — the sidecar blocks on a later readline until Resume)
+    child.stdin.write = ((orig) => (d) => { calls.stdin = d; orig(d); child._run(); })(child.stdin.write);
     return child;
   }
   spawnImpl.calls = calls;
@@ -71,6 +77,41 @@ test('sidecar: sidecar reports failure (ok:false) — passed through, not thrown
   const res = await runSidecar(REQ, { spawnImpl });
   assert.equal(res.ok, false);
   assert.equal(res.error, 'LLM unreachable');
+});
+
+test('sidecar: success resolves on the result line with a done(), before child exit (issue #35)', async () => {
+  const spawnImpl = fakeSpawn(({ out, close }) => {
+    out(JSON.stringify({ ok: true, filled: [], notes: 'review before submitting' }));
+    // child stays alive holding the browser open — never closes here
+  });
+  const res = await runSidecar(REQ, { spawnImpl, timeoutMs: 500 });
+  assert.equal(res.ok, true);
+  assert.equal(typeof res.done, 'function');
+});
+
+test('sidecar: done() closes stdin and waits for child exit (issue #35)', async () => {
+  let closed = false;
+  const spawnImpl = fakeSpawn(({ out, close }) => {
+    out(JSON.stringify({ ok: true, filled: [], notes: '' }));
+    // exit only once stdin is closed by done()
+    setTimeout(() => { if (closed) close(0); }, 20);
+  });
+  const res = await runSidecar(REQ, { spawnImpl });
+  assert.equal(res.ok, true);
+  // intercept: done() must call stdin.end()
+  closed = true;
+  await res.done();
+  assert.equal(spawnImpl.calls.stdinEnded, true);
+});
+
+test('sidecar: failure result has no done() (browser already closed, nothing to review)', async () => {
+  const spawnImpl = fakeSpawn(({ out, close }) => {
+    out(JSON.stringify({ ok: false, error: 'agent run failed (status error)' }));
+    close(1);
+  });
+  const res = await runSidecar(REQ, { spawnImpl });
+  assert.equal(res.ok, false);
+  assert.equal(res.done, undefined);
 });
 
 test('sidecar: crash with no stdout yields an error result (never throws)', async () => {

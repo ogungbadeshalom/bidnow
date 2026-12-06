@@ -70,6 +70,15 @@ def extract_filled(history: Any) -> list[dict[str, str]]:
     return filled
 
 
+def _stop_browser(browser: Any) -> None:
+    try:
+        import asyncio
+
+        asyncio.run(browser.stop())
+    except Exception:
+        pass
+
+
 def build_task(url: str, profile: dict[str, Any], resume_path: str | None) -> str:
     """Minimal task prompt: profile fields + goal, no page dumps."""
     profile_json = json.dumps({k: v for k, v in profile.items() if k not in ("llm", "resumePath") and v})
@@ -112,6 +121,11 @@ def main() -> int:
         emit_result({"ok": False, "ran": False, "error": "no LLM API key configured (Profile Data > AI)"})
         return 1
 
+    # set once a headed browser exists; then the process must stay alive after
+    # the result until stdin closes (issue #35) so the user can review and
+    # click Submit in the open window — the Node bridge closes stdin on Resume
+    browser_open = False
+
     try:
         # imports are lazy so a bad request still produces a clean JSON error
         from browser_use import Agent, Browser, ChatOpenAI
@@ -124,6 +138,7 @@ def main() -> int:
         # headed always (VISION.md); no captcha solver is used (local
         # Chromium has none) — no CAPTCHA solving, no bot-detection evasion
         browser = Browser("chromium", headless=False)
+        browser_open = True
         agent = Agent(
             build_task(url, profile, resume_path),
             llm=chat_llm,
@@ -134,21 +149,19 @@ def main() -> int:
             history = agent.run_sync()
         except Exception as err:
             # the browser opened but the run died — ran:true so the pipeline
-            # reports needs-attention (page may still be open), never failed
+            # reports needs-attention (page may still be open), never failed.
+            # Close the browser here: nothing is left to review.
+            if browser_open:
+                _stop_browser(browser)
             emit_result({"ok": False, "ran": True, "error": f"{type(err).__name__}: {err}"})
             return 1
-        finally:
-            try:
-                import asyncio
-
-                asyncio.run(browser.stop())
-            except Exception:
-                pass
         # the loop reports LLM auth/network/model failures through
         # history.status == 'error' (with .error set), not by raising
         status = getattr(history, "status", "completed")
         error = getattr(history, "error", None)
         if status != "completed" or error:
+            if browser_open:
+                _stop_browser(browser)
             emit_result(
                 {
                     "ok": False,
@@ -167,7 +180,15 @@ def main() -> int:
             except Exception:
                 pass
         emit_progress(f"[sidecar] agent finished (stopped before submit) — {len(filled)} field(s) filled")
-        emit_result({"ok": True, "ran": True, "filled": filled, "notes": notes or ""})
+        emit_result({"ok": True, "ran": True, "filled": filled, "notes": notes or "form fill finished; review before submitting"})
+        # issue #35: keep the headed browser open for the user to review and
+        # click Submit — block until the Node bridge closes stdin (Resume
+        # clicked) or the process is killed. Only when a browser is actually
+        # open; without one there is nothing to review, so exit immediately.
+        if browser_open:
+            emit_progress("[sidecar] keeping browser open — waiting for Resume")
+            sys.stdin.readline()
+        _stop_browser(browser)
         return 0
     except Exception as err:
         # lazy import / browser construction failed: no browser ever opened
