@@ -44,7 +44,12 @@ form.addEventListener('submit', async (e) => {
     apiKey: typedKey ? typedKey : savedLlm.apiKey,
     model: form.elements.llmModel.value.trim() || 'deepseek-v4-flash',
   };
-  await bidnow.saveProfile(data);
+  try {
+    await bidnow.saveProfile(data);
+  } catch (err) {
+    profileStatus.textContent = `Save failed: ${err.message || err}`;
+    return;
+  }
   savedLlm = data.llm;
   form.elements.llmApiKey.value = '';
   profileStatus.textContent = 'Saved';
@@ -60,7 +65,13 @@ document.getElementById('parse-resume').addEventListener('click', async () => {
     return;
   }
   status.textContent = 'Parsing…';
-  const result = await bidnow.parseResume(filePath);
+  let result;
+  try {
+    result = await bidnow.parseResume(filePath);
+  } catch (err) {
+    status.textContent = `Parse failed: ${err.message || err}`;
+    return;
+  }
   if (result.error) {
     status.textContent = result.error;
     return;
@@ -82,11 +93,17 @@ document.getElementById('parse-resume').addEventListener('click', async () => {
 document.getElementById('test-llm').addEventListener('click', async () => {
   const status = document.getElementById('llm-status');
   status.textContent = 'Testing…';
-  const result = await bidnow.testLlm({
-    baseUrl: form.elements.llmBaseUrl.value.trim(),
-    apiKey: form.elements.llmApiKey.value || savedLlm.apiKey,
-    model: form.elements.llmModel.value.trim(),
-  });
+  let result;
+  try {
+    result = await bidnow.testLlm({
+      baseUrl: form.elements.llmBaseUrl.value.trim(),
+      apiKey: form.elements.llmApiKey.value || savedLlm.apiKey,
+      model: form.elements.llmModel.value.trim(),
+    });
+  } catch (err) {
+    status.textContent = `Test failed: ${err.message || err}`;
+    return;
+  }
   status.textContent = result.ok ? 'Connection OK' : `Failed: ${result.error || 'unknown error'}`;
 });
 
