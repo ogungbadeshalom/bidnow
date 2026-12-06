@@ -175,9 +175,13 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
           }
           continue;
         }
-        log(`[llm] answered custom question "${q.label}" via LLM`);
-        await fillField(formFrame, q, answer);
-        await humanDelay();
+        const filled = await fillField(formFrame, q, answer);
+        if (filled) {
+          log(`[llm] answered custom question "${q.label}" via LLM`);
+          await humanDelay();
+        } else if (q.required) {
+          unanswered.push(q.label || q.id);
+        }
       } else if (q.required) {
         unanswered.push(q.label || q.id);
       }
