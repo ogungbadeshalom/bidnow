@@ -174,4 +174,20 @@ function detectAts(url, pageText) {
   return 'generic';
 }
 
-module.exports = { mapFields, detectAts, splitName, scoreField, PROFILE_FIELDS };
+/**
+ * Detect the ATS from the URLs of all frames on a page (top frame + iframes).
+ * The application form often lives in an ATS iframe on an otherwise
+ * employer-branded page (e.g. stripe.com hosting a job-boards.greenhouse.io
+ * iframe), so the top-frame URL alone reports "generic".
+ * @param {string[]} frameUrls
+ * @returns {'greenhouse'|'lever'|'ashby'|'generic'}
+ */
+function detectAtsFromFrameUrls(frameUrls) {
+  for (const u of (frameUrls || []).map(String)) {
+    const detected = detectAts(u, '');
+    if (detected !== 'generic') return detected;
+  }
+  return 'generic';
+}
+
+module.exports = { mapFields, detectAts, detectAtsFromFrameUrls, splitName, scoreField, PROFILE_FIELDS };

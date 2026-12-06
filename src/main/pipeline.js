@@ -21,7 +21,7 @@
  */
 
 const { chromium } = require('playwright');
-const { detectAts, mapFields } = require('./field-mapping');
+const { detectAts, mapFields, detectAtsFromFrameUrls } = require('./field-mapping');
 const { answerWithLlm } = require('./llm');
 
 const HUMAN_DELAY_MIN = 120;
@@ -94,14 +94,29 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
       await page.waitForLoadState('domcontentloaded').catch(() => {});
     }
 
-    const ats = detectAts(page.url(), (await page.title().catch(() => '')) + ' ' + bodyText.slice(0, 2000));
+    const topAts = detectAts(page.url(), (await page.title().catch(() => '')) + ' ' + bodyText.slice(0, 2000));
+    // the application form often lives in an ATS iframe (e.g. stripe.com
+    // hosting a job-boards.greenhouse.io form) — frame URLs are the reliable signal
+    const frameUrls = typeof page.frames === 'function'
+      ? page.frames().map((f) => {
+          try {
+            return f.url();
+          } catch {
+            return '';
+          }
+        })
+      : [];
+    const frameAts = detectAtsFromFrameUrls([page.url(), ...frameUrls]);
+    const ats = frameAts === 'generic' ? topAts : frameAts;
     log(`[${ats}] ${url}`);
 
     // reach the application form: on ATS job pages the form may be on the
-    // same page (most) or behind an "Apply" button (some Greenhouse embeds)
-    await openApplicationForm(page, ats);
+    // same page (most), behind an "Apply" button (some Greenhouse embeds),
+    // or inside an iframe. openApplicationForm returns the best guess of
+    // which frame holds the application form.
+    const formFrame = await openApplicationForm(page, ats);
 
-    const fields = await extractLiveFields(page);
+    const fields = await extractLiveFields(formFrame);
     if (fields.length === 0) {
       const reason = 'no form fields found on the page (unknown page structure or the form did not load)';
       log(`[needs-attention] ${url} - ${reason}`);
@@ -116,7 +131,7 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
     // matching option is never filled with an arbitrary option
     const unfilledRequired = [];
     for (const m of matches) {
-      const filled = await fillField(page, m.field, m.value);
+      const filled = await fillField(formFrame, m.field, m.value);
       if (!filled && m.field.required) {
         unfilledRequired.push(m.field.label || m.field.id);
       }
@@ -125,7 +140,7 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
 
     // resume upload: when the user set a resumePath, a failed/missing upload
     // must not proceed silently to submit — surface it and pause for the user
-    const uploadedResume = await uploadResume(page, profile.resumePath, log);
+    const uploadedResume = await uploadResume(formFrame, profile.resumePath, log);
     if (profile.resumePath && !uploadedResume) {
       const reason =
         'needs attention: resume upload failed (no file input found on the page or setInputFiles errored) — attach the resume manually in the open window, then click Resume';
@@ -148,7 +163,7 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
       if (answer != null) {
         if (q.type === 'select') {
           // select-type questions only accept a real option label
-          const filled = await fillField(page, q, answer);
+          const filled = await fillField(formFrame, q, answer);
           if (filled) {
             log(`[llm] answered custom question "${q.label}" via LLM`);
             await humanDelay();
@@ -158,7 +173,7 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
           continue;
         }
         log(`[llm] answered custom question "${q.label}" via LLM`);
-        await fillField(page, q, answer);
+        await fillField(formFrame, q, answer);
         await humanDelay();
       } else if (q.required) {
         unanswered.push(q.label || q.id);
@@ -173,12 +188,12 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
       return;
     }
 
-    // submit
-    await clickSubmit(page);
+    // submit (the submit button lives in the form's frame, if any)
+    await clickSubmit(formFrame || page);
     await humanDelay(400, 900);
 
     // confirm success: URL change, confirmation text, or no validation errors
-    const confirmed = await confirmSuccess(page);
+    const confirmed = await confirmSuccess(page, formFrame);
     if (confirmed.ok) {
       log(`[submitted] ${url} - ${confirmed.how}`);
       onStatus({ url, status: 'submitted' });
@@ -196,33 +211,95 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
 
 /* ------------------------------ steps ------------------------------ */
 
+/**
+ * Reach the application form and return the Frame that contains it.
+ * - A visible form counts as "the application form" only when it actually
+ *   looks like one (>=2 named/labelled inputs, or an email-type input) —
+ *   small site-search forms on listing pages must not fool us.
+ * - If the top page has no such form, click an Apply button; the real form
+ *   often then lives inside an iframe (e.g. job-boards.greenhouse.io), so
+ *   all frames are scanned for the application form.
+ * @returns {Promise<import('playwright').Frame>} the frame holding the form
+ */
 async function openApplicationForm(page, ats) {
-  // Greenhouse embeds: application form often behind "Apply Here" button
+  const hasApplicationForm = async (frame) => {
+    try {
+      return await frame.evaluate(() => {
+        /* __bidnow_form_probe__ */
+        function visible(el) {
+          const r = el.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) return false;
+          const st = window.getComputedStyle(el);
+          return st.display !== 'none' && st.visibility !== 'hidden';
+        }
+        const inputs = [...document.querySelectorAll('input, textarea')].filter(
+          (el) => el.getAttribute('type') !== 'hidden' && visible(el)
+        );
+        const emailish = inputs.some(
+          (el) => (el.getAttribute('type') || '').toLowerCase() === 'email' || (el.getAttribute('autocomplete') || '').includes('email')
+        );
+        const named = inputs.filter((el) => {
+          const id = el.id || el.name;
+          if (id && document.querySelector(`label[for="${CSS.escape(id)}"]`)) return true;
+          return Boolean(el.closest('label') || el.getAttribute('aria-label'));
+        });
+        return emailish || named.length >= 2;
+      });
+    } catch {
+      return false;
+    }
+  };
+
+  // already on the application form (top page or any frame)?
+  const top = page.mainFrame ? page.mainFrame() : page;
+  if (await hasApplicationForm(top)) return top;
+  if (typeof page.frames === 'function') {
+    for (const frame of page.frames()) {
+      if (frame !== top && (await hasApplicationForm(frame))) return frame;
+    }
+  }
+
+  // otherwise click an Apply button (top page or any frame)
   const applyButtons = [
     'button:has-text("Apply")',
     'a:has-text("Apply")',
     '[data-testid="apply-button"]',
   ];
-  const formVisible = await page
-    .locator('form input:not([type=hidden]), form textarea, form [role="textbox"]')
-    .first()
-    .isVisible({ timeout: 2000 })
-    .catch(() => false);
-  if (formVisible) return;
-  for (const sel of applyButtons) {
-    const btn = page.locator(sel).first();
-    if (await btn.isVisible().catch(() => false)) {
-      await btn.click();
-      await page.waitForLoadState('domcontentloaded').catch(() => {});
-      await humanDelay();
-      return;
+  const candidates = typeof page.frames === 'function' ? page.frames() : [top];
+  for (const frame of candidates) {
+    for (const sel of applyButtons) {
+      const btn = frame.locator(sel).first();
+      if (await btn.isVisible().catch(() => false)) {
+        await btn.click();
+        await page.waitForLoadState('domcontentloaded').catch(() => {});
+        await humanDelay();
+        break;
+      }
     }
   }
+
+  // after Apply, find the frame that now holds the application form
+  // (the click may open it in an iframe or navigate the page)
+  if (typeof page.frames === 'function') {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await humanDelay(300, 600);
+      for (const frame of page.frames()) {
+        if (await hasApplicationForm(frame)) return frame;
+      }
+    }
+  }
+  // fall back to the top frame — extractLiveFields will find nothing there
+  // and the pipeline will surface "no form fields found" as needs-attention
+  return top;
 }
 
-/** Extract Field[] from the live DOM via page.evaluate (same shape as dom-extract). */
-async function extractLiveFields(page) {
-  return page.evaluate(() => {
+/**
+ * Extract Field[] from the live DOM via frame.evaluate (same shape as dom-extract).
+ * `frame` may be a Page or a Frame — both expose .evaluate; scanning happens
+ * in whichever frame openApplicationForm determined holds the form.
+ */
+async function extractLiveFields(frame) {
+  return frame.evaluate(() => {
     function visible(el) {
       const r = el.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) return false;
@@ -263,9 +340,9 @@ async function extractLiveFields(page) {
 }
 
 /** @returns {Promise<boolean>} true when the field was actually filled/selected */
-async function fillField(page, field, value) {
+async function fillFrameField(frame, field, value) {
   const sel = selectorFor(field);
-  const el = page.locator(sel).first();
+  const el = frame.locator(sel).first();
   if (!(await el.isVisible().catch(() => false))) return false;
   if (field.type === 'select') {
     const options = await el.locator('option').allTextContents().catch(() => []);
@@ -280,6 +357,26 @@ async function fillField(page, field, value) {
   return true;
 }
 
+/**
+ * Fill a field, looking for it in the given frame first, then in all other
+ * frames of the page (field ids sometimes live in a different frame than the
+ * one the probe picked).
+ * @returns {Promise<boolean>} true when the field was actually filled/selected
+ */
+async function fillField(pageOrFrame, field, value) {
+  const isPage = typeof pageOrFrame.frames === 'function';
+  const frame = isPage ? (pageOrFrame.mainFrame ? pageOrFrame.mainFrame() : pageOrFrame) : pageOrFrame;
+  const page = isPage ? pageOrFrame : null;
+  if (await fillFrameField(frame, field, value)) return true;
+  if (page) {
+    for (const f of page.frames()) {
+      if (f === frame) continue;
+      if (await fillFrameField(f, field, value)) return true;
+    }
+  }
+  return false;
+}
+
 function cssEscape(s) {
   return String(s).replace(/(["\\\]])/g, '\\$1').replace(/([^\w-])/g, '\\$1');
 }
@@ -289,30 +386,36 @@ function selectorFor(field) {
 }
 
 /**
- * Uploads the resume into the first file input on the page.
- * File inputs are usually hidden (styled dropzones), so presence is judged by
- * count only — never by isVisible. Returns true only on real success; returns
- * false when no file input exists or setInputFiles throws. Never swallows the
- * error: the caller surfaces a failed upload instead of submitting without it.
+ * Uploads the resume into the first file input found in the given frame (or,
+ * when a page is passed, scanning all of its frames). File inputs are usually
+ * hidden (styled dropzones), so presence is judged by count only — never by
+ * isVisible. Returns true only on real success; returns false when no file
+ * input exists or setInputFiles throws. Never swallows the error: the caller
+ * surfaces a failed upload instead of submitting without it.
  */
-async function uploadResume(page, resumePath, log) {
+async function uploadResume(pageOrFrame, resumePath, log) {
   if (!resumePath) return false;
-  const input = page.locator('input[type="file"]').first();
-  if ((await input.count().catch(() => 0)) === 0) {
-    log && log('[resume] no file input found on the page — resume not uploaded');
-    return false;
+  const isPage = typeof pageOrFrame.frames === 'function';
+  const targets = isPage
+    ? pageOrFrame.frames()
+    : [pageOrFrame];
+  for (const frame of targets) {
+    const input = frame.locator('input[type="file"]').first();
+    if ((await input.count().catch(() => 0)) === 0) continue;
+    try {
+      await input.setInputFiles(resumePath);
+      log && log('[resume] uploaded successfully');
+      return true;
+    } catch (err) {
+      log && log(`[resume] setInputFiles failed: ${err && err.message ? err.message : String(err)}`);
+      return false;
+    }
   }
-  try {
-    await input.setInputFiles(resumePath);
-    log && log('[resume] uploaded successfully');
-    return true;
-  } catch (err) {
-    log && log(`[resume] setInputFiles failed: ${err && err.message ? err.message : String(err)}`);
-    return false;
-  }
+  log && log('[resume] no file input found on the page — resume not uploaded');
+  return false;
 }
 
-async function clickSubmit(page) {
+async function clickSubmit(pageOrFrame) {
   const selectors = [
     'button[type="submit"]',
     'input[type="submit"]',
@@ -321,20 +424,30 @@ async function clickSubmit(page) {
     'button:has-text("Send application")',
     'button:has-text("Apply")',
   ];
-  for (const sel of selectors) {
-    const btn = page.locator(sel).first();
-    if (await btn.isVisible().catch(() => false)) {
-      await btn.click();
-      return;
+  const frames = typeof pageOrFrame.frames === 'function' ? pageOrFrame.frames() : [pageOrFrame];
+  for (const frame of frames) {
+    for (const sel of selectors) {
+      const btn = frame.locator(sel).first();
+      if (await btn.isVisible().catch(() => false)) {
+        await btn.click();
+        return;
+      }
     }
   }
   throw new Error('no submit button found');
 }
 
-async function confirmSuccess(page) {
+async function confirmSuccess(page, formFrame) {
   await page.waitForLoadState('domcontentloaded').catch(() => {});
   await humanDelay(600, 1200);
-  const text = await page.locator('body').innerText({ timeout: 5000 }).catch(() => '');
+  // look for confirmation text on the page and inside the form frame
+  const texts = [];
+  const main = typeof page.frames === 'function' ? page.mainFrame() : page;
+  for (const target of [main, formFrame]) {
+    if (!target) continue;
+    texts.push(await target.locator('body').innerText({ timeout: 5000 }).catch(() => ''));
+  }
+  const text = texts.join('\n');
   const success = [
     /application (was |has been )?(successfully )?(submitted|received)/i,
     /thanks?( you)? (for )?(your )?appl/i,
@@ -348,9 +461,6 @@ async function confirmSuccess(page) {
     .catch(() => []);
   if (errors.some((e) => String(e).trim())) {
     return { ok: false, how: `validation errors: ${errors.filter(Boolean).slice(0, 3).join(' | ')}` };
-  }
-  if (page.url() !== text) {
-    // URL changed after submit is weak evidence; treat unknown as needing attention
   }
   return { ok: false, how: 'no confirmation text found after submit' };
 }
