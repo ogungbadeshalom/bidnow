@@ -16,6 +16,23 @@
  */
 
 const { spawn } = require('child_process');
+
+/** Kill the sidecar's whole process tree — the sidecar spawns its own headed
+ * Chromium, so killing only the Python process would orphan the browser. */
+function killProcessTree(spawnImpl, child, log) {
+  try {
+    if (process.platform === 'win32') {
+      if (!child.pid) return;
+      spawnImpl('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    } else {
+      // negative pid kills the process group; requires the child to be a group leader
+      try { process.kill(-child.pid, 'SIGKILL'); } catch { /* not a group leader or already gone */ }
+      try { child.kill('SIGKILL'); } catch { /* already gone */ }
+    }
+  } catch (err) {
+    log(`[sidecar] tree kill failed: ${err && err.message ? err.message : String(err)}`);
+  }
+}
 const path = require('path');
 
 const SIDECAR_PATH = path.join(__dirname, '..', '..', 'sidecar', 'browser_use_agent.py');
@@ -53,8 +70,8 @@ function runSidecar(req, opts = {}) {
     };
 
     const timer = setTimeout(() => {
-      log(`[sidecar] timeout after ${timeoutMs}ms — killing sidecar`);
-      try { child.kill('SIGKILL'); } catch { /* already gone */ }
+      log(`[sidecar] timeout after ${timeoutMs}ms — killing sidecar process tree`);
+      killProcessTree(spawnImpl, child, log);
       finish({ ok: false, error: `sidecar timed out after ${Math.round(timeoutMs / 1000)}s` });
     }, timeoutMs);
 
