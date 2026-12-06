@@ -176,7 +176,7 @@ applyBtn.addEventListener('click', async () => {
     statusList.appendChild(li);
   };
   try {
-    const result = await bidnow.applyNow(linksBox.value);
+    const result = await bidnow.applyNow(linksBox.value, document.getElementById('ai-mode').checked ? 'ai' : 'deterministic');
     if (result && result.ok === false && result.error) showRunFailure(result.error);
   } catch (err) {
     showRunFailure(err && err.message ? err.message : String(err));
