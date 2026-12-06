@@ -91,11 +91,25 @@ function registerIpc() {
     };
     // queue everything first so the UI shows the full list immediately
     for (const url of urls) onStatus({ url, status: 'queued' });
-    await runLinks(urls, onStatus, {
-      profile: profileStore.load(),
-      runLog,
-      waitForResume,
-    });
+    const queued = new Set(urls);
+    try {
+      await runLinks(urls, (update) => {
+        queued.delete(update.url);
+        onStatus(update);
+      }, {
+        profile: profileStore.load(),
+        runLog,
+        waitForResume,
+      });
+    } catch (err) {
+      // a run-level failure (e.g. Playwright browser launch) must never
+      // escape as an unhandled rejection: fail every still-queued link
+      // with the reason so the UI and run.log both show it (issue #24)
+      const reason = `run failed: ${err && err.message ? err.message : String(err)}`;
+      runLog.write(reason);
+      for (const url of queued) onStatus({ url, status: 'failed', reason });
+      return { ok: false, count: urls.length, error: reason };
+    }
     runLog.write('Apply run finished');
     return { ok: true, count: urls.length };
   });
