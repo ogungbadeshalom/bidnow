@@ -165,8 +165,21 @@ applyBtn.addEventListener('click', async () => {
   statusList.innerHTML = '';
   applyBtn.disabled = true;
   applyBtn.textContent = 'Applying…';
+  const showRunFailure = (message) => {
+    // run-level failure (e.g. browser launch): show it visibly instead of
+    // leaving the list silent or rejecting unhandled (issue #24)
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="url"></span><span class="state"></span>';
+    li.querySelector('.url').textContent = 'Apply run';
+    li.querySelector('.state').textContent = `failed — ${message}`;
+    li.querySelector('.state').className = 'state failed';
+    statusList.appendChild(li);
+  };
   try {
-    await bidnow.applyNow(linksBox.value);
+    const result = await bidnow.applyNow(linksBox.value);
+    if (result && result.ok === false && result.error) showRunFailure(result.error);
+  } catch (err) {
+    showRunFailure(err && err.message ? err.message : String(err));
   } finally {
     applyBtn.disabled = false;
     applyBtn.textContent = 'Apply Now';
