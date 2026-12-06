@@ -9,8 +9,11 @@
  *
  * Contract is identical to pipeline.js runLinks: same statuses over the same
  * onStatus callback; one bad link never kills the run. Failures land in
- * needs-attention (sidecar ran but could not finish) or failed (sidecar
- * could not run at all), never a thrown error.
+ * needs-attention (sidecar ran — `ran: true` — but could not finish; the
+ * browser may still be open) or failed (sidecar could not run at all —
+ * spawn failure, missing API key, invalid request, no output), never a
+ * thrown error. Sidecar results predating the `ran` flag map to failed,
+ * which matches their old error strings (they were all could-not-run).
  */
 
 const { runSidecar } = require('./agent-sidecar');
@@ -43,11 +46,19 @@ async function runAgentLinks(urls, onStatus, opts = {}) {
       );
 
       if (!result.ok) {
-        // sidecar could not complete (crash, timeout, LLM failure): the
-        // browser may still be open — the user finishes that link manually
+        // Distinguish sidecar-could-not-run (spawn failure, missing API key,
+        // invalid request, no output — no browser ever opened) from
+        // ran-but-could-not-finish (crash, timeout, LLM failure mid-run —
+        // the browser may still be open). The reason must be honest about
+        // whether there is a browser window to finish in.
         const reason = `AI agent failed: ${result.error || 'unknown sidecar error'}`;
-        log(`[needs-attention] ${url} - ${reason}`);
-        onStatus({ url, status: 'needs-attention', reason });
+        if (result.ran) {
+          log(`[needs-attention] ${url} - ${reason}`);
+          onStatus({ url, status: 'needs-attention', reason });
+        } else {
+          log(`[failed] ${url} - ${reason}`);
+          onStatus({ url, status: 'failed', reason });
+        }
         continue;
       }
 
@@ -62,9 +73,9 @@ async function runAgentLinks(urls, onStatus, opts = {}) {
       onStatus({
         url,
         status: 'needs-attention',
-        reason: parts.length > 0
-          ? `AI agent filled the form (${parts.join(' — ')}). Review and click Submit in the open browser window, then Resume.`
-          : 'AI agent could not find or fill the form. Do it manually in the open browser window, then click Resume.',
+        reason: filledCount > 0
+          ? `AI agent filled ${filledCount} field(s)${result.notes ? ` — ${result.notes}` : ''}. Review and click Submit in the open browser window, then Resume.`
+          : 'AI agent could not confirm any filled fields. Check the form and fill anything missing in the open browser window, then click Resume.',
       });
     } catch (err) {
       // defensive: the sidecar bridge already resolves instead of throwing,

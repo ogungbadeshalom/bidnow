@@ -22,9 +22,9 @@ test('agent mode: successful sidecar fill reports needs-attention with the fille
   assert.match(updates[1].reason, /Submit/);
 });
 
-test('agent mode: sidecar failure lands in needs-attention, never kills the run', async () => {
+test('agent mode: sidecar ran but failed lands in needs-attention, never kills the run', async () => {
   const updates = [];
-  const runImpl = async () => ({ ok: false, error: 'LLM unreachable' });
+  const runImpl = async () => ({ ok: false, ran: true, error: 'LLM unreachable' });
   await runAgentLinks(['https://a.com/1', 'https://a.com/2'], (u) => updates.push(u), { profile: {}, sidecar: { runImpl } });
   const statuses = updates.filter((u) => u.status !== 'filling').map((u) => u.status);
   assert.deepEqual(statuses, ['needs-attention', 'needs-attention']);
@@ -51,5 +51,23 @@ test('agent mode: empty filled list without notes tells the user to fill manuall
   const runImpl = async () => ({ ok: true, filled: [] });
   await runAgentLinks(['https://a.com/1'], (u) => updates.push(u), { profile: {}, sidecar: { runImpl } });
   assert.equal(updates[1].status, 'needs-attention');
-  assert.match(updates[1].reason, /could not find or fill the form/);
+  assert.match(updates[1].reason, /could not confirm any filled fields/);
+});
+
+test('agent mode: could-not-run failure (no browser ever opened) lands in failed, not needs-attention', async () => {
+  const updates = [];
+  // e.g. missing API key: the sidecar exited before any browser opened
+  const runImpl = async () => ({ ok: false, ran: false, error: 'no LLM API key configured (Profile Data > AI)' });
+  await runAgentLinks(['https://a.com/1'], (u) => updates.push(u), { profile: {}, sidecar: { runImpl } });
+  assert.equal(updates[1].status, 'failed');
+  assert.match(updates[1].reason, /no LLM API key/);
+  assert.doesNotMatch(updates[1].reason, /browser window/);
+});
+
+test('agent mode: ran-but-could-not-finish failure stays needs-attention with an honest reason', async () => {
+  const updates = [];
+  const runImpl = async () => ({ ok: false, ran: true, error: 'agent run failed (status error): browser closed mid-run' });
+  await runAgentLinks(['https://a.com/1'], (u) => updates.push(u), { profile: {}, sidecar: { runImpl } });
+  assert.equal(updates[1].status, 'needs-attention');
+  assert.match(updates[1].reason, /browser closed mid-run/);
 });

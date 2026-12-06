@@ -1,0 +1,138 @@
+"""Reproduction + unit tests for sidecar/browser_use_agent.py.
+
+browser_use is imported lazily inside main(), so we can stub it in
+sys.modules and drive main() end-to-end with a scripted fake history.
+Run with: py -3 -m unittest tests.test_browser_use_agent -v
+"""
+
+import io
+import json
+import sys
+import types
+import unittest
+from unittest import mock
+
+sys.path.insert(0, "sidecar")
+
+import browser_use_agent  # noqa: E402
+
+
+def install_fake_browser_use(history):
+    """Stub the browser_use module so Agent.run_sync returns `history`."""
+    mod = types.ModuleType("browser_use")
+
+    class Browser:
+        def __init__(self, *a, **k):
+            pass
+
+        async def stop(self):
+            pass
+
+    class ChatOpenAI:
+        def __init__(self, *a, **k):
+            pass
+
+    class Agent:
+        def __init__(self, *a, **k):
+            pass
+
+        def run_sync(self):
+            return history
+
+    mod.Agent = Agent
+    mod.Browser = Browser
+    mod.ChatOpenAI = ChatOpenAI
+    sys.modules["browser_use"] = mod
+
+
+def make_history_with_input_text(filled_text):
+    """Scripted fake history: one step containing an input_text action."""
+
+    class InputText:
+        text = filled_text
+
+    class Action:
+        input_text = InputText()
+
+    class ActionResult:
+        model_actions = [Action()]
+        extracted_content = None
+
+    class Step:
+        def action_results(self):
+            return [ActionResult()]
+
+    class History:
+        status = "completed"
+        error = None
+        history = [Step()]
+
+        def final_result(self):
+            return "filled the form"
+
+    return History()
+
+
+def run_main_with(req):
+    """Run sidecar main() with req on stdin; return the JSON result it printed."""
+    instream = io.StringIO(json.dumps(req) + "\n")
+    outstream = io.StringIO()
+    with mock.patch.object(sys, "stdin", instream), mock.patch.object(sys, "stdout", outstream):
+        browser_use_agent.main()
+    lines = [l for l in outstream.getvalue().splitlines() if l.strip().startswith("{")]
+    return json.loads(lines[-1])
+
+
+REQ = {
+    "url": "https://boards.greenhouse.io/jobs/1",
+    "profile": {"fullName": "Test User"},
+    "llm": {"baseUrl": "https://x/v1", "apiKey": "sk-test", "model": "m"},
+}
+
+
+class TestFilledExtraction(unittest.TestCase):
+    def test_filled_fields_are_extracted_from_action_history(self):
+        """Bug 2: filled is declared but never appended — stays empty."""
+        history = make_history_with_input_text("Test User")
+        install_fake_browser_use(history)
+        result = run_main_with(REQ)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(len(result["filled"]), 1, "input_text action must be reported as filled")
+        self.assertEqual(result["filled"][0]["value"], "Test User")
+
+    def test_filled_is_empty_when_agent_did_nothing(self):
+        install_fake_browser_use(types.SimpleNamespace(status="completed", error=None, history=[], final_result=lambda: None))
+        result = run_main_with(REQ)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["filled"], [])
+
+
+class TestRanFlag(unittest.TestCase):
+    def test_missing_api_key_reports_ran_false(self):
+        """Bug 1 (sidecar half): no browser was ever opened -> ran must be false/absent."""
+        result = run_main_with({"url": "https://x/1", "profile": {}, "llm": {}})
+        self.assertFalse(result["ok"])
+        self.assertFalse(result.get("ran", False), "no-browser failure must not claim ran:true")
+
+    def test_agent_run_failure_reports_ran_true(self):
+        """A run_sync failure means the browser opened — ran must be true."""
+
+        class Agent:
+            def __init__(self, *a, **k):
+                pass
+
+            def run_sync(self):
+                raise RuntimeError("browser closed unexpectedly")
+
+        mod = types.ModuleType("browser_use")
+        mod.Agent = Agent
+        mod.Browser = lambda *a, **k: types.SimpleNamespace(stop=lambda: None)
+        mod.ChatOpenAI = lambda *a, **k: None
+        sys.modules["browser_use"] = mod
+        result = run_main_with(REQ)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result.get("ran", False), "browser opened, so ran must be true")
+
+
+if __name__ == "__main__":
+    unittest.main()
