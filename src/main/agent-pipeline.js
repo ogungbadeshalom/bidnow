@@ -24,11 +24,15 @@ const { runSidecar } = require('./agent-sidecar');
  * @param {Object} opts
  * @param {import('../shared/ipc').Profile} [opts.profile]
  * @param {import('./run-log').RunLog} [opts.runLog]
+ * @param {() => Promise<void>} [opts.waitForResume] resolves when the user
+ *        clicks Resume (IPC); awaited after the sidecar fills a link, so the
+ *        run does not move on (or close the sidecar's browser) until then
  * @param {{ pythonPath?: string, runImpl?: typeof runSidecar }} [opts.sidecar]
  */
 async function runAgentLinks(urls, onStatus, opts = {}) {
   const profile = opts.profile || {};
   const runLog = opts.runLog;
+  const waitForResume = opts.waitForResume || (() => Promise.resolve());
   const log = (m) => { runLog && runLog.write(m); };
   const runImpl = (opts.sidecar && opts.sidecar.runImpl) || runSidecar;
 
@@ -55,6 +59,9 @@ async function runAgentLinks(urls, onStatus, opts = {}) {
         if (result.ran) {
           log(`[needs-attention] ${url} - ${reason}`);
           onStatus({ url, status: 'needs-attention', reason });
+          // browser may still be open — pause for manual review before
+          // continuing to the next link
+          await waitForResume();
         } else {
           log(`[failed] ${url} - ${reason}`);
           onStatus({ url, status: 'failed', reason });
@@ -77,6 +84,11 @@ async function runAgentLinks(urls, onStatus, opts = {}) {
           ? `AI agent filled ${filledCount} field(s)${result.notes ? ` — ${result.notes}` : ''}. Review and click Submit in the open browser window, then Resume.`
           : 'AI agent could not confirm any filled fields. Check the form and fill anything missing in the open browser window, then click Resume.',
       });
+      // issue #35: wait for the user's Resume before continuing — the sidecar
+      // holds the browser open for this exact pause; after resume, tell the
+      // sidecar it can close (it blocks on stdin until now)
+      await waitForResume();
+      if (typeof result.done === 'function') await result.done();
     } catch (err) {
       // defensive: the sidecar bridge already resolves instead of throwing,
       // but one bad link must never kill the run even if that changes
