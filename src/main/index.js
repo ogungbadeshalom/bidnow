@@ -24,7 +24,14 @@ function userDataDir() {
 }
 
 function registerIpc() {
-  ipcMain.handle(IPC.PROFILE_GET, () => profileStore.load());
+  // The saved LLM API key stays in the main process (see llm.js). The renderer
+  // treats an empty key field as "keep saved key", so stripping it here keeps
+  // the profile form working without ever exposing the key to the renderer.
+  ipcMain.handle(IPC.PROFILE_GET, () => {
+    const profile = profileStore.load();
+    const { apiKey, ...llm } = profile.llm || {};
+    return { ...profile, llm };
+  });
 
   ipcMain.handle(IPC.PROFILE_SAVE, (_event, profile) => profileStore.save(profile));
 
