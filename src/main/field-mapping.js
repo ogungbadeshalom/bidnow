@@ -37,7 +37,9 @@ const PROFILE_FIELDS = [
   },
   {
     key: 'lastName',
-    tokens: ['last name', 'surname', 'family name', 'last'],
+    // 'last' alone is too broad ("Current/Last Company") — '='-prefixed
+    // tokens only match when the whole label equals the token
+    tokens: ['last name', 'surname', 'family name', '=last', '=lastname'],
     get: (p) => splitName(p.fullName).last,
   },
   {
@@ -85,8 +87,12 @@ function scoreField(field, candidate) {
   let best = 0;
   const hay = (text) => normalize(text);
   for (const token of candidate.tokens) {
-    const t = normalize(token);
+    let t = normalize(token);
+    // '='-prefixed tokens require label equality (guard against over-broad words)
+    const eqOnly = t.startsWith('=') ? t.slice(1) : null;
+    if (eqOnly) t = eqOnly;
     if (hay(field.label) === t) best = Math.max(best, 1.0);
+    else if (eqOnly) continue;
     else if (hay(field.label).includes(t)) best = Math.max(best, 0.85);
     else if (hay(field.placeholder).includes(t)) best = Math.max(best, 0.7);
     else if (hay(field.name).includes(t)) best = Math.max(best, 0.6);
@@ -100,6 +106,15 @@ function scoreField(field, candidate) {
     (hay(field.label) + ' ' + hay(field.name)).match(/\b(first|last|company|school|organization|organisation|reference|emergency|contact|account|user|business)\b/)
   ) {
     best *= 0.3;
+  }
+  // demographic self-identification fields (race, gender, veteran status,
+  // disability, ...) are never the applicant's name or location, whatever
+  // words their labels contain
+  if (
+    best > 0 &&
+    (hay(field.label) + ' ' + hay(field.name)).match(/\b(race|ethnicity|gender|veteran|disability|disabled|demographic|identify|identification|ethnic)\b/)
+  ) {
+    best *= 0.2;
   }
   // type hints are a weak floor
   const hint = TYPE_HINTS[field.type];

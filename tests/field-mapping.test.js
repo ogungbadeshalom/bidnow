@@ -117,6 +117,31 @@ test('mapFields: fullName does not match labels merely ending in "name"', () => 
   }
 });
 
+test('lastName is not matched into employer "Current/Last Company" field', () => {
+  // regression for issue #41 (Ashby/Plaid)
+  const fields = [
+    { id: 'company', type: 'text', label: 'Current/Last Company', placeholder: '', name: 'company', required: true, visible: true },
+  ];
+  const { matches, customQuestions } = mapFields(fields, PROFILE);
+  assert.equal(matches.length, 0, 'Current/Last Company must not match lastName');
+  assert.equal(customQuestions.length, 1);
+});
+
+test('location is not matched into demographic self-identification fields', () => {
+  // regression for issue #41 (Greenhouse/Chime)
+  const labels = [
+    'I identify my race/ethnicity as (please mark all that apply):',
+    'Gender',
+    'Are you a veteran?',
+    'Do you have a disability?',
+  ];
+  for (const label of labels) {
+    const fields = [{ id: 'demo', type: 'textarea', label, placeholder: '', name: '', required: false, visible: true }];
+    const { matches } = mapFields(fields, PROFILE);
+    assert.equal(matches.length, 0, `"${label}" must not map to any profile field`);
+  }
+});
+
 test('splitName handles single-part and empty names', () => {
   assert.deepEqual(splitName('Cher'), { first: 'Cher', last: '' });
   assert.deepEqual(splitName(''), { first: '', last: '' });
