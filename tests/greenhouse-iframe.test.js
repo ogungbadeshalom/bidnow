@@ -42,10 +42,10 @@ function stripeLikeBrowser() {
       url: () => url,
       async evaluate(fn) {
         const src = String(fn);
-        if (src.includes('__bidnow_form_probe__')) {
+        if (src.includes('isApplicationFormDocument') || src.includes('named.length >= 2')) {
           // probe: does this frame contain a form that looks like an
-          // application form? The site-search form has 1 unnamed input; the
-          // GH iframe form does.
+          // application form? The top page has no labeled inputs; the
+          // GH iframe form has 4 labeled fields.
           return isSearch ? false : Boolean(applied) && fields.length >= 2;
         }
         return isSearch ? (applied ? [] : searchFields) : fields;
