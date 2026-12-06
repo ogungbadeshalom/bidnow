@@ -6,6 +6,7 @@ const { IPC } = require('../shared/ipc');
 const { ProfileStore } = require('./profile-store');
 const { RunLog } = require('./run-log');
 const { runLinks, parseLinks } = require('./pipeline');
+const { runAgentLinks } = require('./agent-pipeline');
 const { testLlmConnection } = require('./llm');
 const { parseResume } = require('./resume-parser');
 
@@ -88,10 +89,10 @@ function registerIpc() {
       resumeResolve = resolve;
     });
 
-  ipcMain.handle(IPC.APPLY_RUN, async (_event, { text }) => {
+  ipcMain.handle(IPC.APPLY_RUN, async (_event, { text, mode }) => {
     const urls = parseLinks(text);
     const sender = _event.sender;
-    runLog.write(`Apply run started with ${urls.length} link(s)`);
+    runLog.write(`Apply run started with ${urls.length} link(s)${mode === 'ai' ? ' [AI agent mode]' : ''}`);
     const onStatus = (update) => {
       runLog.write(`[${update.status}] ${update.url}${update.reason ? ` - ${update.reason}` : ''}`);
       if (!sender.isDestroyed()) sender.send(IPC.APPLY_STATUS, update);
@@ -99,8 +100,9 @@ function registerIpc() {
     // queue everything first so the UI shows the full list immediately
     for (const url of urls) onStatus({ url, status: 'queued' });
     const queued = new Set(urls);
+    const runner = mode === 'ai' ? runAgentLinks : runLinks;
     try {
-      await runLinks(urls, (update) => {
+      await runner(urls, (update) => {
         queued.delete(update.url);
         onStatus(update);
       }, {

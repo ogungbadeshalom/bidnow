@@ -33,5 +33,6 @@ test('renderer surfaces run-level failure (ok:false) returned from main', () => 
 test('main APPLY_RUN no longer lets runLinks rejection escape (try/catch present)', () => {
   const src = read('src', 'main', 'index.js');
   const handler = src.slice(src.indexOf('APPLY_RUN'), src.indexOf('function createWindow'));
-  assert.match(handler, /try\s*\{[\s\S]*await runLinks[\s\S]*\}\s*catch/);
+  // the runner is chosen by mode (deterministic runLinks / AI runAgentLinks)
+  assert.match(handler, /try\s*\{[\s\S]*await (runLinks|runner)[\s\S]*\}\s*catch/);
 });

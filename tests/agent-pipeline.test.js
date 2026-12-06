@@ -1,0 +1,55 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { runAgentLinks } = require('../src/main/agent-pipeline');
+
+test('agent mode: successful sidecar fill reports needs-attention with the filled state (never auto-submits)', async () => {
+  const updates = [];
+  const runImpl = async (req) => {
+    // the sidecar receives the profile, resume path and LLM config over stdin
+    assert.equal(req.url, 'https://boards.greenhouse.io/jobs/1');
+    assert.equal(req.profile.fullName, 'Test User');
+    assert.equal(req.resumePath, 'C:/resume.pdf');
+    assert.equal(req.llm.model, 'deepseek-v4-flash');
+    return { ok: true, filled: [{ label: 'Name', value: 'Test User' }, { label: 'Email', value: 't@e.com' }], notes: 'stopped before submit' };
+  };
+  await runAgentLinks(['https://boards.greenhouse.io/jobs/1'], (u) => updates.push(u), { profile: { fullName: 'Test User', resumePath: 'C:/resume.pdf', llm: { model: 'deepseek-v4-flash' } }, sidecar: { runImpl } });
+  assert.equal(updates.length, 2);
+  assert.deepEqual(updates[0], { url: 'https://boards.greenhouse.io/jobs/1', status: 'filling' });
+  assert.equal(updates[1].status, 'needs-attention');
+  assert.match(updates[1].reason, /filled 2 field\(s\)/);
+  assert.match(updates[1].reason, /Submit/);
+});
+
+test('agent mode: sidecar failure lands in needs-attention, never kills the run', async () => {
+  const updates = [];
+  const runImpl = async () => ({ ok: false, error: 'LLM unreachable' });
+  await runAgentLinks(['https://a.com/1', 'https://a.com/2'], (u) => updates.push(u), { profile: {}, sidecar: { runImpl } });
+  const statuses = updates.filter((u) => u.status !== 'filling').map((u) => u.status);
+  assert.deepEqual(statuses, ['needs-attention', 'needs-attention']);
+  assert.match(updates[3].reason, /LLM unreachable/);
+});
+
+test('agent mode: a throwing sidecar marks the link failed and the run continues', async () => {
+  const updates = [];
+  let n = 0;
+  const runImpl = async () => {
+    n++;
+    if (n === 1) throw new Error('boom');
+    return { ok: true, filled: [], notes: '' };
+  };
+  await runAgentLinks(['https://a.com/1', 'https://a.com/2'], (u) => updates.push(u), { profile: {}, sidecar: { runImpl } });
+  const final = updates.filter((u) => u.status !== 'filling');
+  assert.equal(final[0].status, 'failed');
+  assert.match(final[0].reason, /boom/);
+  assert.equal(final[1].status, 'needs-attention'); // empty fill -> pause for manual review
+});
+
+test('agent mode: empty filled list without notes tells the user to fill manually', async () => {
+  const updates = [];
+  const runImpl = async () => ({ ok: true, filled: [] });
+  await runAgentLinks(['https://a.com/1'], (u) => updates.push(u), { profile: {}, sidecar: { runImpl } });
+  assert.equal(updates[1].status, 'needs-attention');
+  assert.match(updates[1].reason, /could not find or fill the form/);
+});

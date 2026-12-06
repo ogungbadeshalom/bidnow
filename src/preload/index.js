@@ -15,8 +15,9 @@ contextBridge.exposeInMainWorld('bidnow', {
   /** @param {import('../shared/ipc').Profile} profile @returns {Promise<import('../shared/ipc').Profile>} */
   saveProfile: (profile) => ipcRenderer.invoke(IPC.PROFILE_SAVE, profile),
 
-  /** @param {string} text textarea content, one link per line */
-  applyNow: (text) => ipcRenderer.invoke(IPC.APPLY_RUN, { text }),
+  /** @param {string} text textarea content, one link per line
+   *  @param {'deterministic'|'ai'} [mode] 'ai' uses the browser-use agent sidecar */
+  applyNow: (text, mode) => ipcRenderer.invoke(IPC.APPLY_RUN, { text, mode }),
 
   /** Resume the paused run after handling a needs-attention link manually. */
   resumeApply: () => ipcRenderer.invoke(IPC.APPLY_RESUME),
