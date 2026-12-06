@@ -1,0 +1,20 @@
+✔ sidecar: happy path parses the JSON result and pipes the request to stdin (23.1644ms)
+✔ sidecar: sidecar reports failure (ok:false) — passed through, not thrown (9.3167ms)
+✔ sidecar: crash with no stdout yields an error result (never throws) (3.2772ms)
+✔ sidecar: noise before the final JSON object is tolerated (9.321ms)
+✔ sidecar: non-JSON output is an error result (3.0669ms)
+✔ sidecar: spawn error (python missing) yields an error result (0.9753ms)
+✔ sidecar: child "error" event (python missing at OS level) yields an error result (5.9431ms)
+✔ sidecar: timeout kills the child and resolves with an error (63.4335ms)
+✔ sidecar: timeout invokes the kill on the child (kill must not be a no-op) (62.8414ms)
+✔ sidecar: tree kill spawns a process that targets the child pid (52.6592ms)
+✔ sidecar: late close event after timeout does not overwrite the timed-out result (66.0694ms)
+✔ sidecar: stderr lines are forwarded to the log callback (2.2932ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 953.995
