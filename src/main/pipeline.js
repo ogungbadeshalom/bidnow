@@ -130,7 +130,7 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
       // poll waited, and a suggestion to retry.
       const reason =
         !clickedApply && ats !== 'generic'
-          ? `form did not load on the ${ats} page even after a reload (possible network/CDN issue — try again, or do it manually in the open window)`
+          ? `form did not load on the ${ats} page even after a reload (possible network/CDN issue — retry, or do it manually in the open window)`
           : `no form fields found — ATS detected: ${ats === 'generic' ? 'no known ATS' : ats}` +
             (clickedApply ? ', apply trigger was clicked but no form appeared' : ', no apply trigger was clicked') +
             `, waited ~${FORM_POLL_SECONDS}s for the form to appear (the form may need a login or the page structure is unknown) — check the open window and retry`;
