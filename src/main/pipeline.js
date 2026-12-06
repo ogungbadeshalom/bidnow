@@ -22,6 +22,7 @@
 
 const { chromium } = require('playwright');
 const { detectAts, mapFields, detectAtsFromFrameUrls } = require('./field-mapping');
+const { isApplicationFormDocument } = require('./form-probe');
 const { answerWithLlm } = require('./llm');
 
 const HUMAN_DELAY_MIN = 120;
@@ -230,27 +231,10 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
 async function openApplicationForm(page, ats) {
   const hasApplicationForm = async (frame) => {
     try {
-      return await frame.evaluate(() => {
-        /* __bidnow_form_probe__ */
-        function visible(el) {
-          const r = el.getBoundingClientRect();
-          if (r.width <= 0 || r.height <= 0) return false;
-          const st = window.getComputedStyle(el);
-          return st.display !== 'none' && st.visibility !== 'hidden';
-        }
-        const inputs = [...document.querySelectorAll('input, textarea')].filter(
-          (el) => el.getAttribute('type') !== 'hidden' && visible(el)
-        );
-        const emailish = inputs.some(
-          (el) => (el.getAttribute('type') || '').toLowerCase() === 'email' || (el.getAttribute('autocomplete') || '').includes('email')
-        );
-        const named = inputs.filter((el) => {
-          const id = el.id || el.name;
-          if (id && document.querySelector(`label[for="${CSS.escape(id)}"]`)) return true;
-          return Boolean(el.closest('label') || el.getAttribute('aria-label'));
-        });
-        return emailish || named.length >= 2;
-      });
+      // issue #33: a lone labeled email input (Stripe careers "Enter work
+      // email" talent-pool form) is not an application form — the probe
+      // requires at least two labeled fields. Serialized into the frame.
+      return await frame.evaluate(isApplicationFormDocument);
     } catch {
       return false;
     }
@@ -291,10 +275,12 @@ async function openApplicationForm(page, ats) {
   }
 
   // after Apply, find the frame that now holds the application form
-  // (the click may open it in an iframe or navigate the page)
+  // (the click may open it in an iframe or navigate the page). The ATS
+  // iframe (job-boards.greenhouse.io) loads as a third-party resource and
+  // can take several seconds to attach + render its form — poll up to ~20s.
   if (typeof page.frames === 'function') {
-    for (let attempt = 0; attempt < 5; attempt++) {
-      await humanDelay(300, 600);
+    for (let attempt = 0; attempt < 20; attempt++) {
+      await humanDelay(600, 1000);
       for (const frame of page.frames()) {
         if (await hasApplicationForm(frame)) return { frame, clickedApply };
       }

@@ -28,7 +28,9 @@ function applyGateBrowser({ ariaLabelOnly = false, formAppears = true } = {}) {
     url: () => 'https://jobs.lever.co/acme/engineer',
     async evaluate(fn) {
       const src = String(fn);
-      if (src.includes('__bidnow_form_probe__')) return Boolean(applied) && formAppears;
+      if (src.includes('isApplicationFormDocument') || src.includes('named.length >= 2')) {
+        return Boolean(applied) && formAppears;
+      }
       return applied && formAppears ? fields : [];
     },
     locator(sel) {
