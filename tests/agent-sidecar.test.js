@@ -11,6 +11,7 @@ function fakeSpawn(script) {
     calls.push({ cmd: _cmd, args });
     const listeners = {};
     const child = {
+      pid: 4242,
       stdout: { on: (ev, fn) => { listeners[`out:${ev}`] = fn; } },
       stderr: { on: (ev, fn) => { listeners[`err:${ev}`] = fn; } },
       stdin: {
@@ -19,7 +20,8 @@ function fakeSpawn(script) {
         on: (ev, fn) => { listeners[`in:${ev}`] = fn; },
       },
       on: (ev, fn) => { listeners[ev] = fn; },
-      kill: () => {},
+      kill: () => { calls.killCalls = calls.killCalls || []; calls.killCalls.push('kill'); },
+      _killCalls: () => calls.killCalls || [],
       // replay the script asynchronously
       _run() {
         setTimeout(() => script({
@@ -115,6 +117,53 @@ test('sidecar: child "error" event (python missing at OS level) yields an error 
 test('sidecar: timeout kills the child and resolves with an error', async () => {
   const spawnImpl = fakeSpawn(() => { /* never closes */ });
   const res = await runSidecar(REQ, { spawnImpl, timeoutMs: 30 });
+  assert.equal(res.ok, false);
+  assert.match(res.error, /timed out/);
+});
+
+test('sidecar: timeout invokes the kill on the child (kill must not be a no-op)', async () => {
+  const spawnImpl = fakeSpawn(() => { /* never closes */ });
+  await runSidecar(REQ, { spawnImpl, timeoutMs: 30 });
+  const viaChild = spawnImpl.calls.killCalls && spawnImpl.calls.killCalls.length > 0;
+  const viaTaskkill = spawnImpl.calls.slice(1).some((c) => c.cmd === 'taskkill');
+  assert.ok(viaChild || viaTaskkill, 'no kill attempt (child.kill or taskkill) was made on timeout');
+});
+
+test('sidecar: tree kill spawns a process that targets the child pid', async () => {
+  const spawnCalls = [];
+  const makeChild = (pid) => ({
+    pid,
+    stdout: { on: () => {} },
+    stderr: { on: () => {} },
+    stdin: { write: () => {}, end: () => {}, on: () => {} },
+    on: (ev, fn) => { if (ev === 'close') setTimeout(() => fn(0), 0); },
+    kill: () => {},
+  });
+  const spawnImpl = (cmd, args, opts) => {
+    spawnCalls.push({ cmd, args, opts });
+    const child = makeChild(spawnCalls.length === 1 ? 1234 : 9999);
+    if (spawnCalls.length === 1) child.on = () => {}; // sidecar never closes — force the timeout
+    return child;
+  };
+  await runSidecar(REQ, { spawnImpl, timeoutMs: 30 });
+  // first spawn is the sidecar; on timeout a second spawn must be the tree kill
+  const treeKill = spawnCalls.slice(1).find((c) => c.cmd === 'taskkill');
+  assert.ok(treeKill, 'no taskkill process-tree kill was spawned on timeout');
+  assert.ok(treeKill.args.includes('/T'), 'taskkill must kill the whole tree (/T)');
+  assert.ok(treeKill.args.includes('/F'), 'taskkill must force kill (/F)');
+  assert.ok(treeKill.args.includes('1234'), `taskkill must target the sidecar pid 1234, got: ${treeKill.args.join(' ')}`);
+});
+
+test('sidecar: late close event after timeout does not overwrite the timed-out result', async () => {
+  let scriptArgs = null;
+  const spawnImpl = (cmd, args, opts) => fakeSpawn((a) => { scriptArgs = a; })(cmd, args, opts);
+  const promise = runSidecar(REQ, { spawnImpl, timeoutMs: 30 });
+  // wait past the timeout, then emit a late close with a successful result
+  await new Promise((r) => setTimeout(r, 60));
+  assert.ok(scriptArgs, 'child script hooks not captured');
+  scriptArgs.out('{"ok": true, "filled": [{"label": "X", "value": "Y"}], "notes": "late result"}');
+  scriptArgs.close(0);
+  const res = await promise;
   assert.equal(res.ok, false);
   assert.match(res.error, /timed out/);
 });
