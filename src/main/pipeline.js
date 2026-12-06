@@ -117,18 +117,23 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
     // same page (most), behind an "Apply" button (some Greenhouse embeds),
     // or inside an iframe. openApplicationForm returns the best guess of
     // which frame holds the application form.
-    const { frame: formFrame, clickedApply } = await openApplicationForm(page, ats);
+    const { frame: formFrame, clickedApply, reloaded } = await openApplicationForm(page, ats);
 
     const fields = await extractLiveFields(formFrame);
     if (fields.length === 0) {
-      // issue #44: surface the useful diagnostics instead of a generic
-      // fallback — which ATS was detected, whether an apply trigger was
-      // clicked, how long the form poll waited, and a suggestion to retry
-      const atsName = ats === 'generic' ? 'no known ATS' : ats;
+      // issue #43: when the ATS was detected and a reload already happened,
+      // the structure is known — the form just did not load (network/CDN
+      // stall on SPA job boards like ashby), so say that instead of
+      // pretending the structure is unknown.
+      // issue #44: otherwise surface the useful diagnostics — which ATS was
+      // detected, whether an apply trigger was clicked, how long the form
+      // poll waited, and a suggestion to retry.
       const reason =
-        `no form fields found — ATS detected: ${atsName}` +
-        (clickedApply ? ', apply trigger was clicked' : ', no apply trigger was clicked') +
-        `, waited ~${FORM_POLL_SECONDS}s for the form to appear (the form may need a login or the page structure is unknown) — check the open window and retry`;
+        !clickedApply && ats !== 'generic'
+          ? `form did not load on the ${ats} page even after a reload (possible network/CDN issue — try again, or do it manually in the open window)`
+          : `no form fields found — ATS detected: ${ats === 'generic' ? 'no known ATS' : ats}` +
+            (clickedApply ? ', apply trigger was clicked but no form appeared' : ', no apply trigger was clicked') +
+            `, waited ~${FORM_POLL_SECONDS}s for the form to appear (the form may need a login or the page structure is unknown) — check the open window and retry`;
       log(`[needs-attention] ${url} - ${reason}`);
       onStatus({ url, status: 'needs-attention', reason });
       await waitForResume();
@@ -234,10 +239,10 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
  *   "Apply Now", including aria-label-only icon buttons); the real form
  *   often then lives inside an iframe (e.g. job-boards.greenhouse.io), so
  *   all frames are scanned for the application form.
- * @returns {Promise<{frame: import('playwright').Frame, clickedApply: boolean}>}
- *   the frame that (best) holds the form, and whether an apply trigger was
- *   clicked — used to give a precise needs-attention reason when no form
- *   appears even after the click.
+ * @returns {Promise<{frame: import('playwright').Frame, clickedApply: boolean, reloaded?: boolean}>}
+ *   the frame that (best) holds the form, whether an apply trigger was
+ *   clicked, and whether the page was reloaded while hunting for the form —
+ *   used to give a precise needs-attention reason when no form appears.
  */
 async function openApplicationForm(page, ats) {
   const hasApplicationForm = async (frame) => {
@@ -289,17 +294,40 @@ async function openApplicationForm(page, ats) {
   // (the click may open it in an iframe or navigate the page). The ATS
   // iframe (job-boards.greenhouse.io) loads as a third-party resource and
   // can take several seconds to attach + render its form — poll up to ~20s.
-  if (typeof page.frames === 'function') {
-    for (let attempt = 0; attempt < 20; attempt++) {
+  const pollForForm = async (attempts) => {
+    if (typeof page.frames !== 'function') return false;
+    for (let attempt = 0; attempt < attempts; attempt++) {
       await humanDelay(600, 1000);
       for (const frame of page.frames()) {
-        if (await hasApplicationForm(frame)) return { frame, clickedApply };
+        if (await hasApplicationForm(frame)) return true;
+      }
+    }
+    return false;
+  };
+
+  if (await pollForForm(20)) {
+    for (const frame of page.frames()) {
+      if (await hasApplicationForm(frame)) return { frame, clickedApply };
+    }
+  }
+
+  // issue #43: SPA job pages (ashby confirmed) load their form from a JS
+  // bundle on a CDN; on a flaky network the bundle stalls and the page sits
+  // on its loading spinner. One reload reliably fixes it in the field —
+  // retry once before giving up.
+  if (typeof page.reload === 'function') {
+    await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+    await humanDelay();
+    if (await pollForForm(10)) {
+      for (const frame of page.frames()) {
+        if (await hasApplicationForm(frame)) return { frame, clickedApply, reloaded: true };
       }
     }
   }
+
   // fall back to the top frame — extractLiveFields will find nothing there
   // and the pipeline will surface a precise needs-attention reason
-  return { frame: top, clickedApply };
+  return { frame: top, clickedApply, reloaded: typeof page.reload === 'function' };
 }
 
 /**
