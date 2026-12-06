@@ -114,11 +114,13 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
     // same page (most), behind an "Apply" button (some Greenhouse embeds),
     // or inside an iframe. openApplicationForm returns the best guess of
     // which frame holds the application form.
-    const formFrame = await openApplicationForm(page, ats);
+    const { frame: formFrame, clickedApply } = await openApplicationForm(page, ats);
 
     const fields = await extractLiveFields(formFrame);
     if (fields.length === 0) {
-      const reason = 'no form fields found on the page (unknown page structure or the form did not load)';
+      const reason = clickedApply
+        ? 'clicked apply trigger but no form appeared (the form may need a login or the page structure is unknown)'
+        : 'no form fields found on the page (unknown page structure or the form did not load)';
       log(`[needs-attention] ${url} - ${reason}`);
       onStatus({ url, status: 'needs-attention', reason });
       await waitForResume();
@@ -216,10 +218,14 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
  * - A visible form counts as "the application form" only when it actually
  *   looks like one (>=2 named/labelled inputs, or an email-type input) —
  *   small site-search forms on listing pages must not fool us.
- * - If the top page has no such form, click an Apply button; the real form
+ * - If the top page has no such form, click an Apply trigger ("Apply",
+ *   "Apply Now", including aria-label-only icon buttons); the real form
  *   often then lives inside an iframe (e.g. job-boards.greenhouse.io), so
  *   all frames are scanned for the application form.
- * @returns {Promise<import('playwright').Frame>} the frame holding the form
+ * @returns {Promise<{frame: import('playwright').Frame, clickedApply: boolean}>}
+ *   the frame that (best) holds the form, and whether an apply trigger was
+ *   clicked — used to give a precise needs-attention reason when no form
+ *   appears even after the click.
  */
 async function openApplicationForm(page, ats) {
   const hasApplicationForm = async (frame) => {
@@ -252,25 +258,31 @@ async function openApplicationForm(page, ats) {
 
   // already on the application form (top page or any frame)?
   const top = page.mainFrame ? page.mainFrame() : page;
-  if (await hasApplicationForm(top)) return top;
+  if (await hasApplicationForm(top)) return { frame: top, clickedApply: false };
   if (typeof page.frames === 'function') {
     for (const frame of page.frames()) {
-      if (frame !== top && (await hasApplicationForm(frame))) return frame;
+      if (frame !== top && (await hasApplicationForm(frame))) return { frame, clickedApply: false };
     }
   }
 
-  // otherwise click an Apply button (top page or any frame)
+  // otherwise click an Apply trigger ("Apply", "Apply Now") — text-based or
+  // aria-label-based (icon buttons often carry the label only in aria-label)
   const applyButtons = [
     'button:has-text("Apply")',
     'a:has-text("Apply")',
     '[data-testid="apply-button"]',
+    '[aria-label="Apply now"]',
+    '[aria-label*="apply" i]',
   ];
   const candidates = typeof page.frames === 'function' ? page.frames() : [top];
+  let clickedApply = false;
   for (const frame of candidates) {
+    if (clickedApply) break; // one click is enough; more would risk re-toggling
     for (const sel of applyButtons) {
       const btn = frame.locator(sel).first();
       if (await btn.isVisible().catch(() => false)) {
         await btn.click();
+        clickedApply = true;
         await page.waitForLoadState('domcontentloaded').catch(() => {});
         await humanDelay();
         break;
@@ -284,13 +296,13 @@ async function openApplicationForm(page, ats) {
     for (let attempt = 0; attempt < 5; attempt++) {
       await humanDelay(300, 600);
       for (const frame of page.frames()) {
-        if (await hasApplicationForm(frame)) return frame;
+        if (await hasApplicationForm(frame)) return { frame, clickedApply };
       }
     }
   }
   // fall back to the top frame — extractLiveFields will find nothing there
-  // and the pipeline will surface "no form fields found" as needs-attention
-  return top;
+  // and the pipeline will surface a precise needs-attention reason
+  return { frame: top, clickedApply };
 }
 
 /**
