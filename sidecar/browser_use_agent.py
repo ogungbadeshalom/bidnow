@@ -4,9 +4,13 @@ Contract (with src/main/agent-sidecar.js):
   stdin : one JSON object
           { url, profile, resumePath?, llm?: { baseUrl, apiKey, model } }
   stdout: one JSON object (the LAST one on stdout is the result)
-          { ok: true,  filled: [{label, value}], notes }
-          { ok: false, error }
+          { ok: true,  ran: true, filled: [{label, value}], notes }
+          { ok: false, ran: bool, error }
   stderr: free-form progress lines (forwarded to run.log)
+
+`ran` tells the pipeline whether the browser actually ran: false means the
+sidecar failed before any browser opened (bad request, missing API key,
+spawn/import failure), true means the agent ran but could not finish.
 
 Behavior (VISION.md):
   - headed browser only (headless=False)
@@ -30,6 +34,40 @@ def emit_progress(line: str) -> None:
 
 def emit_result(result: dict[str, Any]) -> None:
     print(json.dumps(result), flush=True)
+
+
+def extract_filled(history: Any) -> list[dict[str, str]]:
+    """Pull the fields the agent actually typed/selected from the run history.
+
+    browser-use records each browser action as one object per step with a
+    discriminated-union attribute (input_text.text, select_option.option, ...).
+    We only report what we can read off the actions — no guessing from the
+    LLM's final message.
+    """
+    filled: list[dict[str, str]] = []
+    try:
+        for step in getattr(history, "history", None) or []:
+            for action in getattr(step, "action_results", lambda: [])():
+                actions = getattr(action, "model_actions", None) or getattr(action, "actions", None) or []
+                for act in actions:
+                    if act is None:
+                        continue
+                    input_text = getattr(act, "input_text", None)
+                    if input_text is not None and getattr(input_text, "text", None):
+                        filled.append({"label": getattr(act, "label", "") or "field", "value": str(input_text.text)})
+                        continue
+                    select_option = getattr(act, "select_option", None)
+                    if select_option is not None:
+                        option = getattr(select_option, "option", None)
+                        if option:
+                            filled.append({"label": getattr(act, "label", "") or "field", "value": str(option)})
+                        continue
+                    click = getattr(act, "click_element", None) or getattr(act, "click", None)
+                    if click is not None and getattr(click, "label", None):
+                        filled.append({"label": str(click.label), "value": "clicked"})
+    except Exception:
+        return filled  # never let extraction kill a successful fill
+    return filled
 
 
 def build_task(url: str, profile: dict[str, Any], resume_path: str | None) -> str:
@@ -60,7 +98,7 @@ def main() -> int:
     try:
         req = json.loads(sys.stdin.readline())
     except Exception as err:
-        emit_result({"ok": False, "error": f"invalid request JSON: {err}"})
+        emit_result({"ok": False, "ran": False, "error": f"invalid request JSON: {err}"})
         return 1
 
     url = req.get("url") or ""
@@ -68,10 +106,10 @@ def main() -> int:
     resume_path = req.get("resumePath")
     llm = req.get("llm") or {}
     if not url:
-        emit_result({"ok": False, "error": "missing url"})
+        emit_result({"ok": False, "ran": False, "error": "missing url"})
         return 1
     if not llm.get("apiKey"):
-        emit_result({"ok": False, "error": "no LLM API key configured (Profile Data > AI)"})
+        emit_result({"ok": False, "ran": False, "error": "no LLM API key configured (Profile Data > AI)"})
         return 1
 
     try:
@@ -95,9 +133,9 @@ def main() -> int:
         try:
             history = agent.run_sync()
         except Exception as err:
-            # hard failures (no browser, missing key) surface as a failed
-            # sidecar run — never as a fake success with an empty fill
-            emit_result({"ok": False, "error": f"{type(err).__name__}: {err}"})
+            # the browser opened but the run died — ran:true so the pipeline
+            # reports needs-attention (page may still be open), never failed
+            emit_result({"ok": False, "ran": True, "error": f"{type(err).__name__}: {err}"})
             return 1
         finally:
             try:
@@ -114,11 +152,12 @@ def main() -> int:
             emit_result(
                 {
                     "ok": False,
+                    "ran": True,
                     "error": f"agent run failed (status {status}): {error or 'unknown error'}",
                 }
             )
             return 1
-        filled = []
+        filled = extract_filled(history)
         notes = ""
         if history is not None:
             try:
@@ -127,11 +166,12 @@ def main() -> int:
                     notes = str(final)[:500]
             except Exception:
                 pass
-        emit_progress("[sidecar] agent finished (stopped before submit)")
-        emit_result({"ok": True, "filled": filled, "notes": notes or "form fill finished; review before submitting"})
+        emit_progress(f"[sidecar] agent finished (stopped before submit) — {len(filled)} field(s) filled")
+        emit_result({"ok": True, "ran": True, "filled": filled, "notes": notes or ""})
         return 0
     except Exception as err:
-        emit_result({"ok": False, "error": f"{type(err).__name__}: {err}"})
+        # lazy import / browser construction failed: no browser ever opened
+        emit_result({"ok": False, "ran": False, "error": f"{type(err).__name__}: {err}"})
         return 1
 
 
