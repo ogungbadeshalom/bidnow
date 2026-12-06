@@ -413,3 +413,80 @@ test('runLinks: one failing link does not kill the run', async () => {
   );
   assert.match(updates[1].reason, /ERR_NAME_NOT_RESOLVED/);
 });
+
+/**
+ * Bug 3 (issue #42): a non-select custom question whose fillField fails must
+ * not be logged as "answered via LLM" — the failure must land in unanswered
+ * (when required) instead of being claimed as success.
+ *
+ * Page: a required text field whose id makes it a custom question (no profile
+ * match), and whose locator is invisible so fillFrameField returns false.
+ */
+function failedFillTextQuestionBrowser() {
+  const updates = [];
+  const logs = [];
+  const page = {
+    setDefaultTimeout() {},
+    async goto() {},
+    url: () => 'https://boards.greenhouse.io/embed/job_app?token=x',
+    async title() { return 'Apply — Greenhouse'; },
+    async waitForLoadState() {},
+    locator(sel) {
+      if (sel === 'input[type="file"]') return { first: () => ({ async count() { return 0; } }) };
+      const self = {
+        async innerText() { return 'Thanks for your application!'; },
+        async isVisible() { return false; }, // fillFrameField -> false
+        async count() { return 1; },
+        async click() {},
+        async fill() {},
+        async selectOption() {},
+        async allTextContents() { return []; },
+        async setInputFiles() {},
+        locator() { return { async allTextContents() { return []; }, first() { return this; } }; },
+        first() { return self; },
+      };
+      return self;
+    },
+    async evaluate() {
+      return [
+        { id: 'portfolio_url', type: 'text', label: 'Portfolio URL', placeholder: '', name: 'portfolio_url', required: true, visible: true },
+      ];
+    },
+    async close() {},
+  };
+  const context = { newPage: async () => page };
+  const browser = {
+    newContext: async () => context,
+    close: async () => {},
+    __updates: updates,
+  };
+  return { browser, updates, logs };
+}
+
+test('bug 3 (issue 42): failed LLM fill of a text custom question is not logged as answered', async () => {
+  const prevKey = process.env.BIDNOW_LLM_KEY;
+  const prevFetch = globalThis.fetch;
+  process.env.BIDNOW_LLM_KEY = 'test-key';
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({ choices: [{ message: { content: '{"answer": "https://example.com/me"}' } }] }),
+  });
+  try {
+    const { browser, updates, logs } = failedFillTextQuestionBrowser();
+    const runLog = { write: (d) => logs.push(d) };
+    await runLinks(['https://boards.greenhouse.io/x'], (u) => updates.push(u), {
+      browser,
+      profile: { email: 'a@b.co', llm: { apiKey: 'test-key' } },
+      runLog,
+    });
+    const answeredLogs = logs.filter((l) => l.includes('answered custom question'));
+    assert.equal(answeredLogs.length, 0, `must not claim success when fillField failed; got: ${JSON.stringify(logs)}`);
+    const last = updates[updates.length - 1];
+    assert.equal(last.status, 'needs-attention');
+    assert.match(last.reason, /Portfolio URL/);
+  } finally {
+    if (prevKey === undefined) delete process.env.BIDNOW_LLM_KEY;
+    else process.env.BIDNOW_LLM_KEY = prevKey;
+    globalThis.fetch = prevFetch;
+  }
+});
