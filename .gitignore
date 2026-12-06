@@ -3,3 +3,4 @@ dist/
 out/
 .electron-driver/
 *.log
+__pycache__/
