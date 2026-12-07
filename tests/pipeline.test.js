@@ -414,6 +414,40 @@ test('runLinks: one failing link does not kill the run', async () => {
   assert.match(updates[1].reason, /ERR_NAME_NOT_RESOLVED/);
 });
 
+test('cancel flag: cancelling between links fails remaining links and stops the run', async () => {
+  const browser = fakeBrowser();
+  const updates = [];
+  const cancel = { cancelled: false };
+  const urls = ['https://boards.greenhouse.io/1', 'https://boards.greenhouse.io/2', 'https://boards.greenhouse.io/3'];
+  // cancel after the first link resolves (it ends needs-attention in this fake)
+  const onStatus = (u) => {
+    updates.push(u);
+    if (u.status === 'needs-attention') cancel.cancelled = true;
+  };
+  await runLinks(urls, onStatus, { browser, profile: { email: 'a@b.co' }, cancel });
+  assert.deepEqual(
+    updates.map((u) => u.status),
+    // link 1 finishes naturally (filling + needs-attention), then 2 and 3 are
+    // failed with a cancelled reason and never even start filling
+    ['filling', 'needs-attention', 'failed', 'failed']
+  );
+  assert.match(updates[2].reason, /cancelled/i);
+  assert.match(updates[3].reason, /cancelled/i);
+  assert.deepEqual(updates.slice(2).map((u) => u.url), urls.slice(1), 'remaining links keep their own url');
+});
+
+test('cancel flag: cancel set before the run fails every link immediately', async () => {
+  const browser = fakeBrowser();
+  const updates = [];
+  await runLinks(['https://boards.greenhouse.io/1'], (u) => updates.push(u), {
+    browser,
+    profile: { email: 'a@b.co' },
+    cancel: { cancelled: true },
+  });
+  assert.deepEqual(updates.map((u) => u.status), ['failed']);
+  assert.match(updates[0].reason, /cancelled/i);
+});
+
 /**
  * Bug 3 (issue #42): a non-select custom question whose fillField fails must
  * not be logged as "answered via LLM" — the failure must land in unanswered

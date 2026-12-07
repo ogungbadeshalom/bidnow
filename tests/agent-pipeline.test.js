@@ -83,6 +83,29 @@ test('agent mode: empty filled list without notes tells the user to fill manuall
   assert.match(updates[1].reason, /could not confirm any filled fields/);
 });
 
+test('agent mode: cancel flag fails remaining links and never calls the sidecar for them', async () => {
+  const updates = [];
+  const cancel = { cancelled: false };
+  const filledUrls = [];
+  const runImpl = async (req) => {
+    filledUrls.push(req.url);
+    cancel.cancelled = true; // cancel after the first link's sidecar run
+    return { ok: true, filled: [{ label: 'Name', value: 'Test User' }], notes: '' };
+  };
+  await runAgentLinks(['https://a.com/1', 'https://a.com/2', 'https://a.com/3'], (u) => updates.push(u), {
+    profile: {},
+    sidecar: { runImpl },
+    cancel,
+  });
+  // link 1 finishes naturally (filling + needs-attention pause), 2 and 3 are
+  // failed with a cancelled reason and the sidecar is never invoked for them
+  assert.deepEqual(filledUrls, ['https://a.com/1']);
+  const nonFilling = updates.filter((u) => u.status !== 'filling');
+  assert.deepEqual(nonFilling.map((u) => u.status), ['needs-attention', 'failed', 'failed']);
+  assert.match(nonFilling[1].reason, /cancelled/i);
+  assert.match(nonFilling[2].reason, /cancelled/i);
+});
+
 test('agent mode: could-not-run failure (no browser ever opened) lands in failed, not needs-attention', async () => {
   const updates = [];
   // e.g. missing API key: the sidecar exited before any browser opened

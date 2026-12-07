@@ -22,6 +22,9 @@ contextBridge.exposeInMainWorld('bidnow', {
   /** Resume the paused run after handling a needs-attention link manually. */
   resumeApply: () => ipcRenderer.invoke(IPC.APPLY_RESUME),
 
+  /** Cancel the running apply batch: remaining links are failed, the current link finishes. */
+  cancelApply: () => ipcRenderer.invoke(IPC.APPLY_CANCEL),
+
   /** @returns {Promise<string>} full run log */
   getRunLog: () => ipcRenderer.invoke(IPC.LOG_GET),
 

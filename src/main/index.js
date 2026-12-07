@@ -89,6 +89,15 @@ function registerIpc() {
       resumeResolve = resolve;
     });
 
+  // user cancelled the running apply batch: flip the shared flag; the runner
+  // checks it between links (the current link always finishes). Safe to call
+  // when no run is active — the flag object is simply replaced next run.
+  ipcMain.handle(IPC.APPLY_CANCEL, () => {
+    if (cancelFlag) cancelFlag.cancelled = true;
+    return { ok: true };
+  });
+  let cancelFlag = null;
+
   ipcMain.handle(IPC.APPLY_RUN, async (_event, { text, mode }) => {
     const urls = parseLinks(text);
     const sender = _event.sender;
@@ -101,6 +110,7 @@ function registerIpc() {
     for (const url of urls) onStatus({ url, status: 'queued' });
     const queued = new Set(urls);
     const runner = mode === 'ai' ? runAgentLinks : runLinks;
+    cancelFlag = { cancelled: false };
     try {
       await runner(urls, (update) => {
         queued.delete(update.url);
@@ -109,6 +119,7 @@ function registerIpc() {
         profile: profileStore.load(),
         runLog,
         waitForResume,
+        cancel: cancelFlag,
       });
     } catch (err) {
       // a run-level failure (e.g. Playwright browser launch) must never
@@ -120,6 +131,7 @@ function registerIpc() {
       return { ok: false, count: urls.length, error: reason };
     }
     runLog.write('Apply run finished');
+    cancelFlag = null;
     return { ok: true, count: urls.length };
   });
 }
