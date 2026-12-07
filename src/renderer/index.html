@@ -39,6 +39,12 @@
         <label>Portfolio URL <input name="portfolioUrl" /></label>
         <label>Cover letter <textarea name="coverLetter" rows="4"></textarea></label>
 
+        <div id="standard-answers-section">
+          <h2>Standard Answers</h2>
+          <p class="hint">Answers for questions that appear on virtually every job application. The AI uses these as facts — it never guesses them. Anything left blank is left blank on forms.</p>
+          <!-- fieldsets are rendered by renderer.js from the shared standard-groups schema -->
+        </div>
+
         <fieldset id="ai-section">
           <legend>AI <span class="hint-inline">(answers custom questions; key stays on this device)</span></legend>
           <label>Base URL <input name="llmBaseUrl" placeholder="https://freeinference.org/v1" /></label>
@@ -69,6 +75,7 @@
   </main>
 
   <script src="../shared/ipc.js"></script>
+  <script src="../shared/standard-groups.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>
