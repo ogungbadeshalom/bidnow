@@ -28,6 +28,7 @@ const { chromium } = require('playwright');
 const { detectAts, mapFields, detectAtsFromFrameUrls } = require('./field-mapping');
 const { isApplicationFormDocument } = require('./form-probe');
 const { answerWithLlm } = require('./llm');
+const { matchStandardAnswer } = require('./standard-answers');
 
 const HUMAN_DELAY_MIN = 120;
 const HUMAN_DELAY_MAX = 480;
@@ -176,7 +177,12 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
       return;
     }
 
-    // custom questions: LLM if configured (settings or env), else needs-attention.
+    // custom questions: standard answers first (issue #60), then LLM if
+    // configured (settings or env), else needs-attention.
+    // Matching order per question: (a) normal field mapping (already done in
+    // mapFields) -> (b) standard-answer fuzzy match -> (c) LLM with the
+    // standard answers as authoritative facts (+ the select option list) ->
+    // (d) LLM generates only for genuinely novel questions.
     // Optional questions are only answered when confidently fillable: optional
     // selects are skipped entirely (LLM free text must never reach a select).
     const unanswered = [...unfilledRequired];
@@ -184,6 +190,30 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
       if (!q.required && q.type === 'select') {
         log(`[skip] optional select "${q.label || q.id}" left unanswered`);
         continue;
+      }
+
+      // (b) standard answer: a stored fact — never an LLM guess
+      const std = matchStandardAnswer(q, profile);
+      if (std) {
+        const filled = await fillField(formFrame, q, std.value);
+        if (filled) {
+          log(`[standard] answered "${q.label || q.id}" from stored standard answer (${std.key})`);
+          await humanDelay();
+          continue;
+        }
+        // stored answer did not match any form option; fall through to LLM
+        // (which gets the actual option list) rather than marking unfilled
+        if (q.type !== 'select') {
+          if (q.required) unanswered.push(q.label || q.id);
+          continue;
+        }
+      }
+
+      // (c)+(d) LLM: standard answers go in as authoritative facts; for
+      // select questions the actual option list is provided so the model
+      // picks a real option instead of inventing one
+      if (q.type === 'select') {
+        q.options = await selectOptions(formFrame, q).catch(() => []);
       }
       const answer = await answerWithLlm(q, profile, profile.llm);
       if (answer != null) {
@@ -395,6 +425,32 @@ async function extractLiveFields(frame) {
     });
     return out;
   });
+}
+
+/**
+ * Read the actual option labels of a select field (searching other frames
+ * like fillField does). Empty array when the field is not found/not a select.
+ * @returns {Promise<string[]>}
+ */
+async function selectOptions(pageOrFrame, field) {
+  const isPage = typeof pageOrFrame.frames === 'function';
+  const frame = isPage ? (pageOrFrame.mainFrame ? pageOrFrame.mainFrame() : pageOrFrame) : pageOrFrame;
+  const page = isPage ? pageOrFrame : null;
+  const read = async (f) => {
+    const el = f.locator(selectorFor(field)).first();
+    if (!(await el.isVisible().catch(() => false))) return [];
+    return el.locator('option').allTextContents().catch(() => []);
+  };
+  const direct = await read(frame);
+  if (direct.length > 0) return direct;
+  if (page) {
+    for (const f of page.frames()) {
+      if (f === frame) continue;
+      const opts = await read(f);
+      if (opts.length > 0) return opts;
+    }
+  }
+  return direct;
 }
 
 /** @returns {Promise<boolean>} true when the field was actually filled/selected */

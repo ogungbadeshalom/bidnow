@@ -20,7 +20,7 @@ const DEFAULT_BASE_URL = 'https://freeinference.org/v1';
 const DEFAULT_MODEL = 'deepseek-v4-flash';
 
 /** Profile fields that are safe and useful to send with a question. */
-const ANSWER_FIELDS = ['fullName', 'email', 'phone', 'location', 'linkedinUrl', 'portfolioUrl', 'coverLetter', 'customAnswers', 'demographics'];
+const ANSWER_FIELDS = ['fullName', 'email', 'phone', 'location', 'linkedinUrl', 'portfolioUrl', 'coverLetter', 'customAnswers', 'demographics', 'standardAnswers'];
 
 /**
  * Resolve LLM config from settings, with env-var overrides.
@@ -49,7 +49,7 @@ function profileForPrompt(profile) {
   const out = {};
   for (const f of ANSWER_FIELDS) {
     const v = profile[f];
-    if (f === 'customAnswers' || f === 'demographics') {
+    if (f === 'customAnswers' || f === 'demographics' || f === 'standardAnswers') {
       if (v && typeof v === 'object' && Object.keys(v).length > 0) out[f] = v;
     } else if (typeof v === 'string' && v.trim()) {
       out[f] = v;
@@ -63,8 +63,18 @@ function messagesFor(question, profileJson) {
     'You are filling out a job application on behalf of the user. ' +
     'Given the user profile JSON and one form question, answer the question briefly and truthfully ' +
     'using only the profile. If the profile does not contain the answer, reply exactly "NO_ANSWER". ' +
+    // issue #60: standard answers are authoritative facts — select them verbatim, never invent
+    'The profile field "standardAnswers" contains FACTS the user has provided for common application questions: ' +
+    'if it has an entry relevant to the question, use it verbatim (for a select question, pick the option that matches it); ' +
+    'do not rephrase, reinterpret, or invent a different answer. ' +
+    'Only genuinely novel questions (no standard answer, no profile field) may be generated, briefly and conservatively. ' +
     'Reply with JSON: {"answer": string}. The answer is plain text — no quotes, no explanation.';
-  const user = `Profile:\n${profileJson}\n\nQuestion (label: "${question.label}", field type: ${question.type}):\n`;
+  let user = `Profile:\n${profileJson}\n\nQuestion (label: "${question.label}", field type: ${question.type}):\n`;
+  // issue #60 / builds on #55: give the model the real option list for select
+  // questions so it answers with an option that exists on the form
+  if (question.type === 'select' && Array.isArray(question.options) && question.options.length > 0) {
+    user += `\nAllowed options (choose exactly one, verbatim):\n${question.options.join('\n')}\n`;
+  }
   return [
     { role: 'system', content: system },
     { role: 'user', content: user },

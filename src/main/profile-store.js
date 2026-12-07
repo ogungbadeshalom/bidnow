@@ -24,6 +24,10 @@ function defaultProfile() {
     // user in Profile Data; sent to the LLM so demographic form questions
     // ("U.S. Standard Demographic Questions" sections) can be answered.
     demographics: {},
+    // Standard answers (issue #60): facts for the questions that appear on
+    // virtually every job application. Keyed by standard-answers.js keys;
+    // filled by the user in Profile Data > Standard Answers.
+    standardAnswers: {},
     // LLM settings: the API key stays in this local JSON, on device only.
     llm: { baseUrl: 'https://freeinference.org/v1', apiKey: '', model: 'deepseek-v4-flash' },
   };
@@ -55,6 +59,7 @@ class ProfileStore {
       ...raw,
       customAnswers: { ...(raw.customAnswers || {}) },
       demographics: { ...(raw.demographics || {}) },
+      standardAnswers: { ...(raw.standardAnswers || {}) },
       llm: { ...defaultProfile().llm, ...(raw.llm || {}) },
     };
   }
@@ -66,7 +71,7 @@ class ProfileStore {
    * @returns {import('../shared/ipc').Profile} the saved profile
    */
   save(profile) {
-    const merged = { ...this.load(), ...profile, customAnswers: { ...(profile.customAnswers || {}) }, demographics: { ...(profile.demographics || {}) } };
+    const merged = { ...this.load(), ...profile, customAnswers: { ...(profile.customAnswers || {}) }, demographics: { ...(profile.demographics || {}) }, standardAnswers: { ...(profile.standardAnswers || {}) } };
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     const tmp = this.file + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(merged, null, 2), 'utf8');

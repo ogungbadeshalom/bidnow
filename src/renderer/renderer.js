@@ -13,6 +13,31 @@ for (const tab of tabs) {
   });
 }
 
+// --- Standard Answers section (issue #60) ---
+// Grouped, editable fields for the common application questions; persisted in
+// profile.standardAnswers. "prefer not to say" is a valid stored answer.
+const STD_SECTION = document.getElementById('standard-answers-section');
+const STD_INPUTS = [];
+if (STD_SECTION && typeof STANDARD_GROUPS !== 'undefined') {
+  for (const group of STANDARD_GROUPS) {
+    const fs = document.createElement('fieldset');
+    const legend = document.createElement('legend');
+    legend.textContent = group.title;
+    fs.appendChild(legend);
+    for (const f of group.fields) {
+      const label = document.createElement('label');
+      label.textContent = f.label;
+      const input = document.createElement('input');
+      input.dataset.stdKey = f.key;
+      if (f.placeholder) input.placeholder = f.placeholder;
+      label.appendChild(input);
+      fs.appendChild(label);
+      STD_INPUTS.push(input);
+    }
+    STD_SECTION.appendChild(fs);
+  }
+}
+
 // --- profile form ---
 const form = document.getElementById('profile-form');
 const profileStatus = document.getElementById('profile-status');
@@ -24,6 +49,8 @@ let savedLlm = { baseUrl: '', apiKey: '', model: '' };
 
 bidnow.getProfile().then((profile) => {
   for (const field of FIELDS) form.elements[field].value = profile[field] || '';
+  const savedStandard = profile.standardAnswers || {};
+  for (const input of STD_INPUTS) input.value = savedStandard[input.dataset.stdKey] || '';
   savedLlm = profile.llm || { baseUrl: '', apiKey: '', model: '' };
   form.elements.llmBaseUrl.value = savedLlm.baseUrl || '';
   form.elements.llmModel.value = savedLlm.model || '';
@@ -37,6 +64,11 @@ form.addEventListener('submit', async (e) => {
   const data = {};
   for (const field of FIELDS) data[field] = form.elements[field].value;
   data.customAnswers = {};
+  data.standardAnswers = {};
+  for (const input of STD_INPUTS) {
+    const v = input.value.trim();
+    if (v) data.standardAnswers[input.dataset.stdKey] = v;
+  }
   const typedKey = form.elements.llmApiKey.value;
   data.llm = {
     baseUrl: form.elements.llmBaseUrl.value.trim(),
