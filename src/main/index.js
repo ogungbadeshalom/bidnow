@@ -24,6 +24,11 @@ function userDataDir() {
   return process.env.BIDNOW_DATA_DIR || app.getPath('userData');
 }
 
+/** Boolean "a key is stored", for the renderer indicator — never the key itself. */
+function hasSavedKey(llm) {
+  return Boolean(llm && typeof llm === 'object' && llm.apiKey);
+}
+
 function registerIpc() {
   // The saved LLM API key stays in the main process (see llm.js). The renderer
   // treats an empty key field as "keep saved key", so stripping it here keeps
@@ -31,7 +36,7 @@ function registerIpc() {
   ipcMain.handle(IPC.PROFILE_GET, () => {
     const profile = profileStore.load();
     const { apiKey, ...llm } = profile.llm || {};
-    return { ...profile, llm };
+    return { ...profile, llm: { ...llm, apiKeySaved: hasSavedKey(profile.llm) } };
   });
 
   // The renderer redacts PROFILE_GET, so its savedLlm.apiKey is always ''.
@@ -39,15 +44,23 @@ function registerIpc() {
   // (issue #57), not "erase it" — main restores the stored key before
   // persisting, and strips the key from the response so it never reaches
   // the renderer even though save() returns the merged profile.
+  //
+  // Erasing the key (issue #66) is explicit: llm.removeApiKey === true.
+  // A newly typed key wins over the sentinel, so "replace" and "remove"
+  // never conflict. Responses carry llm.apiKeySaved (boolean) so the
+  // renderer can show whether a key is stored without ever seeing it.
   ipcMain.handle(IPC.PROFILE_SAVE, (_event, profile) => {
     const incoming = profile && typeof profile === 'object' ? profile : {};
     const llm = incoming.llm && typeof incoming.llm === 'object' ? incoming.llm : null;
+    const removeKey = Boolean(llm && llm.removeApiKey === true);
+    if (llm) delete llm.removeApiKey;
+    const stored = profileStore.load().llm || {};
     if (llm && !llm.apiKey) {
-      llm.apiKey = profileStore.load().llm.apiKey || '';
+      llm.apiKey = removeKey ? '' : stored.apiKey || '';
     }
     const saved = profileStore.save(incoming);
     const { apiKey, ...savedLlm } = saved.llm || {};
-    return { ...saved, llm: savedLlm };
+    return { ...saved, llm: { ...savedLlm, apiKeySaved: hasSavedKey(saved.llm) } };
   });
 
   ipcMain.handle(IPC.LOG_GET, () => runLog.read());

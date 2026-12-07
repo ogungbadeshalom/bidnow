@@ -134,3 +134,64 @@ test('LLM_TEST uses the saved key when the renderer sends an empty one', async (
   assert.equal(capturedLlmSettings.baseUrl, 'https://typed.example', 'typed values still win over saved');
   assert.equal(capturedLlmSettings.model, 'typed-model');
 });
+
+// --- issue #66: explicit key removal + saved indicator ---
+
+test('PROFILE_GET reports apiKeySaved boolean and never the key itself (issue #66)', () => {
+  const { handlers } = loadMainWithStubs();
+  handlers.get(IPC.PROFILE_SAVE)(null, { customAnswers: {}, llm: { apiKey: 'sk-secret-123', baseUrl: 'https://x', model: 'm' } });
+
+  const got = handlers.get(IPC.PROFILE_GET)();
+  assert.equal(got.llm.apiKeySaved, true);
+  assert.equal(got.llm.apiKey, undefined, 'key itself must never reach the renderer');
+
+  // no key stored -> false
+  handlers.get(IPC.PROFILE_SAVE)(null, { customAnswers: {}, llm: { removeApiKey: true, baseUrl: 'https://x', model: 'm' } });
+  const got2 = handlers.get(IPC.PROFILE_GET)();
+  assert.equal(got2.llm.apiKeySaved, false);
+});
+
+test('removeApiKey sentinel erases the stored key (issue #66)', () => {
+  const { handlers, dir } = loadMainWithStubs();
+  handlers.get(IPC.PROFILE_SAVE)(null, { customAnswers: {}, llm: { apiKey: 'sk-gone', baseUrl: 'https://x', model: 'm' } });
+
+  const response = handlers.get(IPC.PROFILE_SAVE)(null, {
+    customAnswers: {}, llm: { baseUrl: 'https://x', apiKey: '', model: 'm', removeApiKey: true },
+  });
+
+  const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'profile.json'), 'utf8'));
+  assert.equal(onDisk.llm.apiKey, '', 'removeApiKey must erase the stored key');
+  assert.equal(response.llm.apiKeySaved, false, 'response reflects the erasure');
+});
+
+test('removeApiKey with no stored key is a no-op (no crash)', () => {
+  const { handlers, dir } = loadMainWithStubs();
+  handlers.get(IPC.PROFILE_SAVE)(null, { customAnswers: {}, llm: { removeApiKey: true, baseUrl: 'https://x', model: 'm' } });
+
+  const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'profile.json'), 'utf8'));
+  assert.equal(onDisk.llm.apiKey, '');
+});
+
+test('a newly typed key wins over removeApiKey (replace, not erase)', () => {
+  const { handlers, dir } = loadMainWithStubs();
+  handlers.get(IPC.PROFILE_SAVE)(null, { customAnswers: {}, llm: { apiKey: 'sk-old', baseUrl: 'https://x', model: 'm' } });
+
+  handlers.get(IPC.PROFILE_SAVE)(null, {
+    customAnswers: {}, llm: { apiKey: 'sk-new', baseUrl: 'https://x', model: 'm', removeApiKey: true },
+  });
+
+  const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'profile.json'), 'utf8'));
+  assert.equal(onDisk.llm.apiKey, 'sk-new', 'typed key must win over the remove sentinel');
+});
+
+test('removeApiKey:false keeps issue #57 behavior (preserve stored key)', () => {
+  const { handlers, dir } = loadMainWithStubs();
+  handlers.get(IPC.PROFILE_SAVE)(null, { customAnswers: {}, llm: { apiKey: 'sk-keep', baseUrl: 'https://x', model: 'm' } });
+
+  handlers.get(IPC.PROFILE_SAVE)(null, {
+    customAnswers: {}, llm: { apiKey: '', baseUrl: 'https://y', model: 'm', removeApiKey: false },
+  });
+
+  const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'profile.json'), 'utf8'));
+  assert.equal(onDisk.llm.apiKey, 'sk-keep');
+});
