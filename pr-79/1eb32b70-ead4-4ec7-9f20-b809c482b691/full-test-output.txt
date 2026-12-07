@@ -1,0 +1,12 @@
+ℹ tests 195
+ℹ suites 0
+ℹ pass 195
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 127262.0022
+---PY---
+Ran 6 tests in 0.159s
+
+OK
