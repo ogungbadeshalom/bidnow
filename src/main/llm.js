@@ -64,6 +64,23 @@ function messagesFor(question, profileJson) {
     'Given the user profile JSON and one form question, answer the question briefly and truthfully ' +
     'using only the profile. If the profile does not contain the answer, reply exactly "NO_ANSWER". ' +
     'Reply with JSON: {"answer": string}. The answer is plain text — no quotes, no explanation.';
+  // issue #55: select-type questions carry the real option list — the model
+  // must pick one option verbatim, or NO_ANSWER when none fits. Free text can
+  // never match a <select> option, so it would be discarded downstream.
+  if (question.type === 'select' && Array.isArray(question.options) && question.options.length > 0) {
+    const selectSystem =
+      system +
+      ' This question is a dropdown/select: answer with EXACTLY one of the listed options, ' +
+      'copied verbatim (case-insensitive match is fine, but do not paraphrase). ' +
+      'If no option fits the profile, reply exactly "NO_ANSWER".';
+    const user =
+      `Profile:\n${profileJson}\n\nQuestion (label: "${question.label}", field type: select). ` +
+      `Options:\n${question.options.map((o) => `- ${o}`).join('\n')}\n`;
+    return [
+      { role: 'system', content: selectSystem },
+      { role: 'user', content: user },
+    ];
+  }
   const user = `Profile:\n${profileJson}\n\nQuestion (label: "${question.label}", field type: ${question.type}):\n`;
   return [
     { role: 'system', content: system },
@@ -101,16 +118,16 @@ function chatRequestBody(model, messages) {
 }
 
 /**
- * @param {import('./field-mapping').Field} question
- * @param {import('../shared/ipc').Profile} profile
- * @param {{ baseUrl?: string, apiKey?: string, model?: string }} [llmSettings]
- * @param {typeof fetch} [fetchImpl] injectable for tests
- * @returns {Promise<string|null>} answer, or null when unanswered
+ * Like answerWithLlm, but distinguishes WHY there is no answer so the
+ * pipeline can give an honest needs-attention reason (issue #55).
+ * @returns {Promise<{answer: string|null, error: string|null}>}
+ *   answer null + error null: no LLM configured, no question, or the model
+ *   said NO_ANSWER. answer null + error set: the LLM call itself failed.
  */
-async function answerWithLlm(question, profile, llmSettings, fetchImpl = fetch) {
+async function answerWithLlmDetailed(question, profile, llmSettings, fetchImpl = fetch) {
   const config = llmConfig(llmSettings);
-  if (!config) return null;
-  if (!question || !String(question.label || '').trim()) return null;
+  if (!config) return { answer: null, error: null };
+  if (!question || !String(question.label || '').trim()) return { answer: null, error: null };
 
   const messages = messagesFor(question, JSON.stringify(profileForPrompt(profile), null, 2));
 
@@ -120,11 +137,26 @@ async function answerWithLlm(question, profile, llmSettings, fetchImpl = fetch) 
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
       body: JSON.stringify(chatRequestBody(config.model, messages)),
     });
-    if (!res.ok) return null;
-    return answerFromResponse(await res.json());
-  } catch {
-    return null;
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      return { answer: null, error: `HTTP ${res.status}${body ? `: ${body.slice(0, 200)}` : ''}` };
+    }
+    return { answer: answerFromResponse(await res.json()), error: null };
+  } catch (err) {
+    return { answer: null, error: (err && err.message) || String(err) };
   }
+}
+
+/**
+ * @param {import('./field-mapping').Field} question
+ * @param {import('../shared/ipc').Profile} profile
+ * @param {{ baseUrl?: string, apiKey?: string, model?: string }} [llmSettings]
+ * @param {typeof fetch} [fetchImpl] injectable for tests
+ * @returns {Promise<string|null>} answer, or null when unanswered
+ */
+async function answerWithLlm(question, profile, llmSettings, fetchImpl = fetch) {
+  const { answer } = await answerWithLlmDetailed(question, profile, llmSettings, fetchImpl);
+  return answer;
 }
 
 /**
@@ -162,4 +194,4 @@ async function testLlmConnection(llmSettings, fetchImpl = fetch) {
   }
 }
 
-module.exports = { answerWithLlm, testLlmConnection, llmConfig, profileForPrompt, chatCompletionsUrl, answerFromResponse, chatRequestBody, DEFAULT_BASE_URL, DEFAULT_MODEL };
+module.exports = { answerWithLlm, answerWithLlmDetailed, testLlmConnection, llmConfig, profileForPrompt, chatCompletionsUrl, answerFromResponse, chatRequestBody, DEFAULT_BASE_URL, DEFAULT_MODEL };
