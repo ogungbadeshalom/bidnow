@@ -34,7 +34,21 @@ function registerIpc() {
     return { ...profile, llm };
   });
 
-  ipcMain.handle(IPC.PROFILE_SAVE, (_event, profile) => profileStore.save(profile));
+  // The renderer redacts PROFILE_GET, so its savedLlm.apiKey is always ''.
+  // An empty incoming llm.apiKey therefore means "keep the stored key"
+  // (issue #57), not "erase it" — main restores the stored key before
+  // persisting, and strips the key from the response so it never reaches
+  // the renderer even though save() returns the merged profile.
+  ipcMain.handle(IPC.PROFILE_SAVE, (_event, profile) => {
+    const incoming = profile && typeof profile === 'object' ? profile : {};
+    const llm = incoming.llm && typeof incoming.llm === 'object' ? incoming.llm : null;
+    if (llm && !llm.apiKey) {
+      llm.apiKey = profileStore.load().llm.apiKey || '';
+    }
+    const saved = profileStore.save(incoming);
+    const { apiKey, ...savedLlm } = saved.llm || {};
+    return { ...saved, llm: savedLlm };
+  });
 
   ipcMain.handle(IPC.LOG_GET, () => runLog.read());
 
@@ -65,14 +79,18 @@ function registerIpc() {
   });
 
   // One cheap LLM connectivity call. Runs in main so the API key never
-  // reaches the renderer; env vars override whatever was typed.
-  ipcMain.handle(IPC.LLM_TEST, (_event, settings) =>
-    testLlmConnection({
-      baseUrl: (settings && settings.baseUrl) || undefined,
-      apiKey: process.env.BIDNOW_LLM_KEY || (settings && settings.apiKey) || undefined,
-      model: (settings && settings.model) || undefined,
-    })
-  );
+  // reaches the renderer; env vars override whatever was typed. An empty
+  // key from the renderer means "use the saved key" — PROFILE_GET is
+  // redacted, so the renderer cannot supply it (issue #57).
+  ipcMain.handle(IPC.LLM_TEST, (_event, settings) => {
+    const saved = profileStore.load().llm || {};
+    const s = settings && typeof settings === 'object' ? settings : {};
+    return testLlmConnection({
+      baseUrl: s.baseUrl || saved.baseUrl || undefined,
+      apiKey: process.env.BIDNOW_LLM_KEY || s.apiKey || saved.apiKey || undefined,
+      model: s.model || saved.model || undefined,
+    });
+  });
 
   // user handled a needs-attention link in the open browser window
   ipcMain.handle(IPC.APPLY_RESUME, () => {
