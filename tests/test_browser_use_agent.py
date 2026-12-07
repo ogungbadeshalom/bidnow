@@ -172,5 +172,54 @@ class TestUnfilledManifest(unittest.TestCase):
         self.assertEqual(result["unfilled_required"], [])
 
 
+def make_error_history(status_error_message, filled_text=None):
+    """Scripted fake history: run ended with status 'error' (e.g. LLM 503)
+    after optionally filling some fields."""
+    if filled_text is None:
+        steps = []
+    else:
+        steps = make_history_with_input_text(filled_text).history
+
+    class History:
+        status = "error"
+        error = status_error_message
+        history = steps
+
+        def final_result(self):
+            return None
+
+    return History()
+
+
+class TestPartialFillOnError(unittest.TestCase):
+    """Issue #77: a ModelUnavailableError (503) mid-run ends the run with
+    status 'error' — the fields already filled must not be discarded, and the
+    open browser must stay open for the user to review (needs-attention pause,
+    not a discarded run)."""
+
+    def test_provider_unavailable_with_partial_fill_reports_ok_with_fields(self):
+        history = make_error_history("ModelUnavailableError: 503", "Test User")
+        install_fake_browser_use(history)
+        result = run_main_with(REQ)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(len(result["filled"]), 1)
+        self.assertIn("unavailable", result.get("notes", "").lower())
+
+    def test_provider_unavailable_with_no_fill_still_fails(self):
+        history = make_error_history("ModelUnavailableError: 503")
+        install_fake_browser_use(history)
+        result = run_main_with(REQ)
+        self.assertFalse(result["ok"])
+        self.assertIn("503", result.get("error", ""))
+
+    def test_other_error_with_partial_fill_also_reports_partial(self):
+        # any mid-run death keeps what was filled, whatever the cause
+        history = make_error_history("SomeOtherError: boom", "Test User")
+        install_fake_browser_use(history)
+        result = run_main_with(REQ)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(len(result["filled"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
