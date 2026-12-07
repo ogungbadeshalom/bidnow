@@ -217,7 +217,7 @@ test('issue #60: LLM prompt carries standard answers as authoritative facts and 
   const prompt = prompts.join('\n');
   assert.match(prompt, /standardAnswers/, 'prompt must include the standardAnswers block');
   assert.match(prompt, /FACTS/i, 'system prompt must tell the model standard answers are facts');
-  assert.match(prompt, /Allowed options/, 'select questions must carry the real option list');
+  assert.match(prompt, /Options:/, 'select questions must carry the real option list');
   assert.match(prompt, /Need sponsorship/, 'option list must contain the actual form options');
 });
 
