@@ -106,6 +106,21 @@ test('agent mode: cancel flag fails remaining links and never calls the sidecar 
   assert.match(nonFilling[2].reason, /cancelled/i);
 });
 
+test('agent mode: cancel mid-fill (sidecar killed) marks that link failed with a cancelled reason, no needs-attention pause', async () => {
+  const updates = [];
+  let resumed = 0;
+  const runImpl = async () => ({ ok: false, ran: true, error: 'sidecar cancelled by user' });
+  await runAgentLinks(['https://a.com/1', 'https://a.com/2'], (u) => updates.push(u), {
+    profile: {},
+    sidecar: { runImpl },
+    waitForResume: async () => { resumed++; },
+  });
+  const nonFilling = updates.filter((u) => u.status !== 'filling');
+  assert.deepEqual(nonFilling.map((u) => u.status), ['failed', 'failed']);
+  assert.match(nonFilling[0].reason, /cancelled/i);
+  assert.equal(resumed, 0, 'a killed sidecar has no browser to review — no pause');
+});
+
 test('agent mode: could-not-run failure (no browser ever opened) lands in failed, not needs-attention', async () => {
   const updates = [];
   // e.g. missing API key: the sidecar exited before any browser opened

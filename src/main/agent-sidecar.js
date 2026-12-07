@@ -54,6 +54,9 @@ function runSidecar(req, opts = {}) {
   const pythonPath = opts.pythonPath || process.env.BIDNOW_SIDECAR_PYTHON || 'python';
   const timeoutMs = opts.timeoutMs || SIDECAR_TIMEOUT_MS;
   const log = opts.log || (() => {});
+  const cancel = opts.cancel || null;
+  const pollMs = opts.pollMs || 500;
+  const killImpl = opts.killImpl || (() => killProcessTree(spawnImpl, child, log));
 
   return new Promise((resolve) => {
     let child;
@@ -72,6 +75,7 @@ function runSidecar(req, opts = {}) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (cancelTimer) clearInterval(cancelTimer);
       resolve(result);
     };
 
@@ -80,6 +84,23 @@ function runSidecar(req, opts = {}) {
       killProcessTree(spawnImpl, child, log);
       finish({ ok: false, error: `sidecar timed out after ${Math.round(timeoutMs / 1000)}s` });
     }, timeoutMs);
+
+    // issue #76: cancel mid-fill kills the in-flight sidecar (browser included)
+    // instead of letting it run for minutes after the user asked to stop. The
+    // result reports ran: true — a browser was open, so the pipeline should
+    // land this in needs-attention, not plain failed.
+    let cancelTimer = null;
+    if (cancel) {
+      cancelTimer = setInterval(() => {
+        if (!cancel.cancelled) return;
+        clearInterval(cancelTimer);
+        cancelTimer = null;
+        log('[sidecar] cancel requested — killing sidecar process tree');
+        killImpl();
+        finish({ ok: false, ran: true, error: 'sidecar cancelled by user' });
+      }, pollMs);
+      cancelTimer.unref && cancelTimer.unref();
+    }
 
     // extract the result JSON from accumulated stdout, if present
     const parseResult = () => {
