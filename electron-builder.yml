@@ -7,6 +7,7 @@ files:
   - src/**/*
   - package.json
 win:
+  icon: build/icon.ico
   target:
     - nsis
   artifactName: ${productName}-Setup-${version}.${ext}

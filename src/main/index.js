@@ -191,7 +191,11 @@ function createWindow() {
     width: 960,
     height: 680,
     title: 'BidNow',
-    icon: path.join(__dirname, '..', 'renderer', 'icon.svg'),
+    // ICO (multi-size) — Windows ignores SVG window icons, which left dev
+    // mode on the default Electron icon (issue #72). Same asset
+    // electron-builder uses (electron-builder.yml win.icon), so dev and
+    // packaged builds show the BidNow "B".
+    icon: path.join(__dirname, '..', '..', 'build', 'icon.ico'),
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'index.js'),
       contextIsolation: true,
