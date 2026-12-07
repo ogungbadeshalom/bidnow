@@ -557,18 +557,44 @@ function humanDelay(min = HUMAN_DELAY_MIN, max = HUMAN_DELAY_MAX) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-/** Parse the textarea content into clean, deduplicated URLs. */
-function parseLinks(text) {
-  const seen = new Set();
-  const out = [];
-  for (const line of String(text).split(/\r?\n/)) {
-    const url = line.trim();
-    if (url && !seen.has(url)) {
-      seen.add(url);
-      out.push(url);
-    }
-  }
-  return out;
+/** A link line must look like a URL (job boards are all http(s)). */
+function looksLikeUrl(line) {
+  return /^https?:\/\/\S+$/i.test(line);
 }
 
-module.exports = { runLinks, parseLinks };
+/**
+ * Parse the textarea content into clean, deduplicated URLs, and report what
+ * was skipped so the renderer can explain a run that would otherwise finish
+ * instantly with 0 links and no feedback (issue #58).
+ */
+function parseLinksWithReport(text) {
+  const seen = new Set();
+  const urls = [];
+  const report = { empty: 0, invalid: 0, duplicate: 0, totalLines: 0 };
+  for (const line of String(text).split(/\r?\n/)) {
+    report.totalLines += 1;
+    const url = line.trim();
+    if (!url) {
+      report.empty += 1;
+      continue;
+    }
+    if (!looksLikeUrl(url)) {
+      report.invalid += 1;
+      continue;
+    }
+    if (seen.has(url)) {
+      report.duplicate += 1;
+      continue;
+    }
+    seen.add(url);
+    urls.push(url);
+  }
+  return { urls, report };
+}
+
+/** Parse the textarea content into clean, deduplicated URLs. */
+function parseLinks(text) {
+  return parseLinksWithReport(text).urls;
+}
+
+module.exports = { runLinks, parseLinks, parseLinksWithReport };

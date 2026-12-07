@@ -131,6 +131,8 @@ button:disabled { opacity: 0.6; cursor: default; }
 .state.submitted { color: var(--status-submitted); }
 .state.failed { color: var(--status-failed); }
 .state.needs-attention { color: var(--status-attention); }
+.state.notice { color: var(--muted); }
+.state.summary { color: var(--accent); }
 
 /* AI settings */
 fieldset#ai-section { border: 1px solid var(--muted); border-radius: 6px; margin: 16px 0; padding: 12px 16px 16px; }

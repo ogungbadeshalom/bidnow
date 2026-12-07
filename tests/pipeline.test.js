@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { runLinks, parseLinks } = require('../src/main/pipeline');
+const { runLinks, parseLinks, parseLinksWithReport } = require('../src/main/pipeline');
 
 test('parseLinks: trims, skips blanks, dedupes', () => {
   const links = parseLinks('  https://a.com/1  \n\nhttps://a.com/1\nhttps://b.com/2\r\n');
@@ -11,6 +11,52 @@ test('parseLinks: trims, skips blanks, dedupes', () => {
 
 test('parseLinks: empty textarea yields empty array', () => {
   assert.deepEqual(parseLinks('  \n \n'), []);
+});
+
+/* ---- issue #58: parse reporting ---- */
+
+test('parseLinksWithReport: empty input reports empty lines, no run', () => {
+  const { urls, report } = parseLinksWithReport('');
+  assert.deepEqual(urls, []);
+  assert.equal(report.empty, 1);
+  assert.equal(report.invalid, 0);
+  assert.equal(report.duplicate, 0);
+  assert.equal(report.totalLines, 1);
+});
+
+test('parseLinksWithReport: whitespace-only textarea counts empty lines', () => {
+  const { urls, report } = parseLinksWithReport('  \n \n');
+  assert.deepEqual(urls, []);
+  assert.equal(report.empty, 3);
+  assert.equal(report.totalLines, 3);
+});
+
+test('parseLinksWithReport: mixed input reports each skip category', () => {
+  const { urls, report } = parseLinksWithReport(
+    'https://a.com/1\n\nnot a url\nhttps://a.com/1\n  \nhttps://b.com/2\njunk line'
+  );
+  assert.deepEqual(urls, ['https://a.com/1', 'https://b.com/2']);
+  assert.equal(report.empty, 2);
+  assert.equal(report.invalid, 2);
+  assert.equal(report.duplicate, 1);
+  assert.equal(report.totalLines, 7);
+});
+
+test('parseLinksWithReport: non-http junk (e.g. "hello", "jobs/a") is invalid, not a link', () => {
+  const { urls, report } = parseLinksWithReport('hello\nwww.google.com\nftp://x.com/f');
+  assert.deepEqual(urls, []);
+  assert.equal(report.invalid, 3);
+});
+
+test('parseLinksWithReport: all-valid input has a clean report', () => {
+  const { urls, report } = parseLinksWithReport('https://a.com/1\nhttps://b.com/2');
+  assert.equal(urls.length, 2);
+  assert.deepEqual(report, { empty: 0, invalid: 0, duplicate: 0, totalLines: 2 });
+});
+
+test('parseLinks stays backward compatible (array of urls)', () => {
+  const links = parseLinks('https://a.com/1\njunk\nhttps://a.com/1');
+  assert.deepEqual(links, ['https://a.com/1']);
 });
 
 /**
