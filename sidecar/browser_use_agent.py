@@ -4,7 +4,7 @@ Contract (with src/main/agent-sidecar.js):
   stdin : one JSON object
           { url, profile, resumePath?, llm?: { baseUrl, apiKey, model } }
   stdout: one JSON object (the LAST one on stdout is the result)
-          { ok: true,  ran: true, filled: [{label, value}], notes }
+          { ok: true,  ran: true, filled: [{label, value}], notes, unfilled_required: [str] }
           { ok: false, ran: bool, error }
   stderr: free-form progress lines (forwarded to run.log)
 
@@ -22,6 +22,7 @@ Behavior (VISION.md):
 """
 
 import json
+import re
 import sys
 from typing import Any
 
@@ -181,15 +182,38 @@ def main() -> int:
             return 1
         filled = extract_filled(history)
         notes = ""
+        unfilled_required: list[str] = []
         if history is not None:
             try:
                 final = history.final_result()
                 if final:
-                    notes = str(final)[:500]
+                    # issue #75: keep the full report (the completeness
+                    # manifest sits at the tail and a 500-char cut hid it);
+                    # the run.log line still trims to one readable entry.
+                    notes = str(final)
             except Exception:
                 pass
+        # issue #75: emit the manifest as a structured field so the pipeline
+        # does not depend on a regex surviving inside truncated notes
+        match = re.search(
+            r"unfilled required fields:?\s*(.+)", notes or "", re.IGNORECASE
+        )
+        if match:
+            text = match.group(1).strip()
+            if text and not re.match(r"none\b", text, re.IGNORECASE):
+                unfilled_required = [
+                    item.strip(" -")
+                    for item in re.split(r"(?:;|\n(?=\s*[-•])|^[-•]\s*)", text)
+                    if item.strip(" -")
+                ]
         emit_progress(f"[sidecar] agent finished (stopped before submit) — {len(filled)} field(s) filled")
-        emit_result({"ok": True, "ran": True, "filled": filled, "notes": notes or "form fill finished; review before submitting"})
+        emit_result({
+            "ok": True,
+            "ran": True,
+            "filled": filled,
+            "notes": notes or "form fill finished; review before submitting",
+            "unfilled_required": unfilled_required,
+        })
         # issue #35: keep the headed browser open for the user to review and
         # click Submit — block until the Node bridge closes stdin (Resume
         # clicked) or the process is killed. Only when a browser is actually
