@@ -18,6 +18,10 @@
  * @param {import('./run-log').RunLog} [opts.runLog]
  * @param {() => Promise<void>} [opts.waitForResume] resolves when the user
  *        clicks Resume (IPC); awaited whenever a link is marked needs-attention
+ * @param {{ cancelled: boolean }} [opts.cancel] shared cancel flag; the APPLY_RUN
+ *        handler flips `cancelled` when the user clicks Cancel. Checked between
+ *        links: the current link always finishes (never killed mid-fill), the
+ *        rest are failed with a "cancelled" reason.
  */
 
 const { chromium } = require('playwright');
@@ -59,8 +63,15 @@ async function runLinks(urls, onStatus, opts = {}) {
     locale: 'en-US',
   });
 
+  const cancel = opts.cancel || { cancelled: false };
+  const cancelReason = 'cancelled — apply run cancelled by user';
   try {
     for (const url of urls) {
+      if (cancel.cancelled) {
+        log(`[failed] ${url} - ${cancelReason}`);
+        onStatus({ url, status: 'failed', reason: cancelReason });
+        continue;
+      }
       onStatus({ url, status: 'filling' });
       try {
         await processLink(context, url, profile, onStatus, waitForResume, log);

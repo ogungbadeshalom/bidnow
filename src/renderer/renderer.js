@@ -136,6 +136,8 @@ resumeInput.addEventListener('input', syncResumeDisplay);
 // --- apply now ---
 const linksBox = document.getElementById('links');
 const applyBtn = document.getElementById('apply-now');
+const cancelBtn = document.getElementById('cancel-run');
+const needsAttentionHint = document.getElementById('needs-attention-hint');
 const statusList = document.getElementById('link-statuses');
 
 const rows = new Map(); // url -> <li>
@@ -153,6 +155,18 @@ bidnow.onApplyStatus(({ url, status, reason }) => {
   state.textContent = reason ? `${status} — ${reason}` : status;
   state.className = `state ${status}`;
   document.getElementById('resume-run').hidden = status !== 'needs-attention';
+  // ux-3: make the pause explicit — the run is waiting on the user, and the
+  // flagged link is live in the Playwright window. Hidden again on any other
+  // status (including the resumed link's next update).
+  needsAttentionHint.hidden = status !== 'needs-attention';
+});
+
+// ux-2: a running apply batch can be cancelled. The current link finishes
+// (never killed mid-fill); every remaining link is failed with a "cancelled"
+// reason by the pipeline.
+cancelBtn.addEventListener('click', async () => {
+  cancelBtn.disabled = true;
+  await bidnow.cancelApply();
 });
 
 document.getElementById('resume-run').addEventListener('click', async () => {
@@ -165,6 +179,10 @@ applyBtn.addEventListener('click', async () => {
   statusList.innerHTML = '';
   applyBtn.disabled = true;
   applyBtn.textContent = 'Applying…';
+  // the Cancel button is live exactly while a run is active (ux-2)
+  cancelBtn.hidden = false;
+  cancelBtn.disabled = false;
+  needsAttentionHint.hidden = true;
   const showRunFailure = (message) => {
     // run-level failure (e.g. browser launch): show it visibly instead of
     // leaving the list silent or rejecting unhandled (issue #24)
@@ -183,5 +201,7 @@ applyBtn.addEventListener('click', async () => {
   } finally {
     applyBtn.disabled = false;
     applyBtn.textContent = 'Apply Now';
+    cancelBtn.hidden = true;
+    needsAttentionHint.hidden = true;
   }
 });

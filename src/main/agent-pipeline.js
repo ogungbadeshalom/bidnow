@@ -27,6 +27,10 @@ const { runSidecar } = require('./agent-sidecar');
  * @param {() => Promise<void>} [opts.waitForResume] resolves when the user
  *        clicks Resume (IPC); awaited after the sidecar fills a link, so the
  *        run does not move on (or close the sidecar's browser) until then
+ * @param {{ cancelled: boolean }} [opts.cancel] shared cancel flag; the APPLY_RUN
+ *        handler flips `cancelled` when the user clicks Cancel. Checked between
+ *        links: the current link always finishes (never killed mid-fill), the
+ *        rest are failed with a "cancelled" reason and the sidecar never starts.
  * @param {{ pythonPath?: string, runImpl?: typeof runSidecar }} [opts.sidecar]
  */
 async function runAgentLinks(urls, onStatus, opts = {}) {
@@ -35,8 +39,15 @@ async function runAgentLinks(urls, onStatus, opts = {}) {
   const waitForResume = opts.waitForResume || (() => Promise.resolve());
   const log = (m) => { runLog && runLog.write(m); };
   const runImpl = (opts.sidecar && opts.sidecar.runImpl) || runSidecar;
+  const cancel = opts.cancel || { cancelled: false };
+  const cancelReason = 'cancelled — apply run cancelled by user';
 
   for (const url of urls) {
+    if (cancel.cancelled) {
+      log(`[failed] ${url} - ${cancelReason}`);
+      onStatus({ url, status: 'failed', reason: cancelReason });
+      continue;
+    }
     onStatus({ url, status: 'filling' });
     try {
       const result = await runImpl(

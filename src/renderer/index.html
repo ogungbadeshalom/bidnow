@@ -59,6 +59,8 @@
       <textarea id="links" rows="8" placeholder="https://jobs.lever.co/company/role&#10;https://boards.greenhouse.io/company/jobs/123"></textarea>
       <label class="hint"><input type="checkbox" id="ai-mode" /> AI agent mode (browser-use) — fills the form, you click Submit</label>
       <button id="apply-now">Apply Now</button>
+      <button id="cancel-run" hidden>Cancel</button>
+      <p id="needs-attention-hint" class="hint" hidden>Run paused — handle the flagged link in the browser window, then click Resume.</p>
       <ul id="link-statuses"></ul>
       <button id="resume-run" hidden>Resume after handling</button>
     </section>
