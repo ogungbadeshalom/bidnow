@@ -1,6 +1,10 @@
 'use strict';
 
 const path = require('path');
+const fs = require('fs');
+
+// Resume file types accepted by the picker dialog and the parse handler.
+const RESUME_EXTENSIONS = ['pdf', 'docx', 'doc'];
 const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const { IPC } = require('../shared/ipc');
 const { ProfileStore } = require('./profile-store');
@@ -58,7 +62,7 @@ function registerIpc() {
   ipcMain.handle(IPC.RESUME_PICK, async (event) => {
     const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
       title: 'Select resume',
-      filters: [{ name: 'Resume', extensions: ['pdf', 'docx', 'doc'] }],
+      filters: [{ name: 'Resume', extensions: RESUME_EXTENSIONS }],
       properties: ['openFile'],
     });
     if (result.canceled || result.filePaths.length === 0) return null;
@@ -67,10 +71,16 @@ function registerIpc() {
 
   // Parse the resume at the given path into profile fields. Runs in main
   // (file I/O + parsing stay off the renderer); malformed files return an
-  // empty parse result, never a thrown error to the renderer.
+  // empty parse result, never a thrown error to the renderer. Enforces the
+  // same resume extension allowlist as RESUME_PICK (issue #67) and rejects
+  // directories, so an arbitrary path is never read or parsed.
   ipcMain.handle(IPC.RESUME_PARSE, async (_event, filePath) => {
     if (typeof filePath !== 'string' || filePath.trim() === '') return emptyParsedResume();
+    if (!RESUME_EXTENSIONS.includes(path.extname(filePath).toLowerCase().replace(/^\./, ''))) {
+      return emptyParsedResume();
+    }
     try {
+      if ((await fs.promises.stat(filePath)).isDirectory()) return emptyParsedResume();
       const parsed = await parseResume(filePath);
       return parsed && typeof parsed === 'object' ? parsed : emptyParsedResume();
     } catch {
