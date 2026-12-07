@@ -29,8 +29,10 @@ const { runSidecar } = require('./agent-sidecar');
  *        run does not move on (or close the sidecar's browser) until then
  * @param {{ cancelled: boolean }} [opts.cancel] shared cancel flag; the APPLY_RUN
  *        handler flips `cancelled` when the user clicks Cancel. Checked between
- *        links: the current link always finishes (never killed mid-fill), the
- *        rest are failed with a "cancelled" reason and the sidecar never starts.
+ *        links (remaining links are failed with a "cancelled" reason and the
+ *        sidecar never starts) and polled inside runSidecar: on cancel mid-fill
+ *        the in-flight sidecar's process tree is killed and that link is failed
+ *        too — the browser does not keep running for minutes afterwards (issue #76).
  * @param {{ pythonPath?: string, runImpl?: typeof runSidecar }} [opts.sidecar]
  */
 async function runAgentLinks(urls, onStatus, opts = {}) {
@@ -67,7 +69,13 @@ async function runAgentLinks(urls, onStatus, opts = {}) {
         // the browser may still be open). The reason must be honest about
         // whether there is a browser window to finish in.
         const reason = `AI agent failed: ${result.error || 'unknown sidecar error'}`;
-        if (result.ran) {
+        if (/cancelled by user/i.test(result.error || '')) {
+          // issue #76: the user cancelled mid-fill and the sidecar (and its
+          // browser) was already killed — nothing left to review, so this is a
+          // plain failed, not a needs-attention pause
+          log(`[failed] ${url} - cancelled — apply run cancelled by user`);
+          onStatus({ url, status: 'failed', reason: 'cancelled — apply run cancelled by user' });
+        } else if (result.ran) {
           log(`[needs-attention] ${url} - ${reason}`);
           onStatus({ url, status: 'needs-attention', reason });
           // browser may still be open — pause for manual review before
