@@ -10,6 +10,17 @@
 
 const STANDARD_GROUPS = [
   {
+    id: 'name',
+    title: 'Name',
+    fields: [
+      // issue #78: authoritative first/last names. Forms asking for First
+      // Name / Last Name get exactly these — never a guessed split of
+      // fullName ("San Francisco" is not First "San" / Last "Francisco").
+      { key: 'firstName', label: 'First name', placeholder: 'First name as on legal documents' },
+      { key: 'lastName', label: 'Last name', placeholder: 'Last name / family name' },
+    ],
+  },
+  {
     id: 'location',
     title: 'Location & work authorization',
     fields: [

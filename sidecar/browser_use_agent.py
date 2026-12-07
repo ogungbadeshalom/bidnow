@@ -82,12 +82,33 @@ def _stop_browser(browser: Any) -> None:
 def build_task(url: str, profile: dict[str, Any], resume_path: str | None) -> str:
     """Minimal task prompt: profile fields + goal, no page dumps."""
     profile_json = json.dumps({k: v for k, v in profile.items() if k not in ("llm", "resumePath") and v})
+    full_name = str(profile.get("fullName") or "").strip()
+    first = str((profile.get("standardAnswers") or {}).get("firstName") or "").strip()
+    last = str((profile.get("standardAnswers") or {}).get("lastName") or "").strip()
+    # issue #78: explicit name rules. Splitting fullName by whitespace is a
+    # guess ("San Francisco" is not First "San" / Last "Francisco"): the
+    # user's stored firstName/lastName are authoritative when present, and
+    # otherwise the full name goes in Full Name fields only.
+    name_rules = [
+        "NAME RULES (important):",
+        "- 'Full Name' fields: use the fullName from the profile exactly.",
+        "- 'First Name' fields: use the profile's firstName if present."
+        + (f" In this profile firstName is: {first}" if first else ""),
+        "- 'Last Name' fields: use the profile's lastName if present."
+        + (f" In this profile lastName is: {last}" if last else ""),
+        "- Do NOT split, abbreviate, or rearrange the fullName to invent a "
+        "first or last name. If the profile has no firstName/lastName and "
+        "the form requires one, use the fullName as given (or leave it for "
+        "the user) rather than guessing.",
+    ]
     lines = [
         f"Go to {url} and find the job application form (it may be behind an "
         "'Apply' button or inside an iframe).",
         "Fill in the application form fields using ONLY this profile data:",
         profile_json,
     ]
+    if full_name:
+        lines += name_rules
     if resume_path:
         lines.append(
             f"If the form has a resume/CV file upload, upload the file at: {resume_path}"

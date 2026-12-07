@@ -27,6 +27,10 @@ const STANDARD_KEYS = STANDARD_GROUPS.flatMap((g) => g.fields.map((f) => f.key))
 // the normalized phrasing (for short phrasings) or shares a keyword overlap
 // (for longer ones) — see matchStandardAnswer.
 const STANDARD_PHRASINGS = {
+  // issue #78: explicit stored first/last names are authoritative for First
+  // Name / Last Name form fields — never a guessed split of fullName.
+  firstName: ['first name', 'given name', 'forename'],
+  lastName: ['last name', 'surname', 'family name', '=last'],
   country: ['country', 'country of residence', 'in what country', 'which country'],
   city: ['city', 'what city', 'based in', 'are you located', 'current residence'],
   workAuthorization: [
