@@ -83,6 +83,42 @@ test('agent mode: empty filled list without notes tells the user to fill manuall
   assert.match(updates[1].reason, /could not confirm any filled fields/);
 });
 
+test('agent mode: issue #75 — structured unfilled_required is surfaced in run.log even when notes are long', async () => {
+  const updates = [];
+  const logs = [];
+  const longNotes = 'x'.repeat(600) + ' Unfilled required fields: Why do you want to work here?';
+  const runImpl = async () => ({
+    ok: true,
+    filled: [{ label: 'Name', value: 'Test User' }],
+    notes: longNotes,
+    unfilled_required: ['Why do you want to work here?'],
+  });
+  await runAgentLinks(['https://a.com/1'], (u) => updates.push(u), {
+    profile: {},
+    sidecar: { runImpl },
+    runLog: { write: (l) => logs.push(l) },
+  });
+  assert.ok(logs.some((l) => /unfilled required fields: Why do you want to work here\?/.test(l)), 'manifest in run.log');
+  // the log line stays readable: notes are trimmed in the log, not dropped
+  assert.ok(logs.some((l) => l.length < 1200));
+});
+
+test('agent mode: issue #75 — notes regex fallback still works without the structured field', async () => {
+  const updates = [];
+  const logs = [];
+  const runImpl = async () => ({
+    ok: true,
+    filled: [{ label: 'Name', value: 'Test User' }],
+    notes: 'Unfilled required fields: Portfolio link',
+  });
+  await runAgentLinks(['https://a.com/1'], (u) => updates.push(u), {
+    profile: {},
+    sidecar: { runImpl },
+    runLog: { write: (l) => logs.push(l) },
+  });
+  assert.ok(logs.some((l) => /unfilled required fields: Portfolio link/.test(l)));
+});
+
 test('agent mode: cancel flag fails remaining links and never calls the sidecar for them', async () => {
   const updates = [];
   const cancel = { cancelled: false };

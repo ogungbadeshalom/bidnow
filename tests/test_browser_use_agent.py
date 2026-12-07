@@ -134,5 +134,43 @@ class TestRanFlag(unittest.TestCase):
         self.assertTrue(result.get("ran", False), "browser opened, so ran must be true")
 
 
+FINAL_BODY = (
+    "Form filled as far as the profile allows.\n**Filled fields (verified via DOM values and screenshot):**\n"
+    "- Resume/CV: uploaded `daniel morgan.pdf`\n"
+    "- Links: LinkedIn https://linkedin.com/in/john-smith, GitHub https://github.com/john-smith, Portfolio https://example.com\n"
+    "- Name, email, phone, location all filled.\n"
+    "- Referred by: John Smith (Employee referral).\n"
+    "- Additional comments: I have been following the company's work on privacy-preserving analytics for several years.\n"
+    "Unfilled required fields: Why do you want to work here?"
+)
+
+assert len(FINAL_BODY) > 500, "fixture must exceed the 500-char cap to reproduce issue #75"
+LONG_FINAL = FINAL_BODY
+
+
+class TestUnfilledManifest(unittest.TestCase):
+    """Issue #75: the completeness manifest must survive into the result."""
+
+    def _with_final(self, final):
+        history = make_history_with_input_text("Test User")
+        history.final_result = lambda: final
+        install_fake_browser_use(history)
+        return run_main_with(REQ)
+
+    def test_manifest_survives_when_final_report_exceeds_500_chars(self):
+        result = self._with_final(LONG_FINAL)
+        self.assertTrue(result["ok"], result)
+        self.assertIn("Unfilled required fields: Why do you want to work here?", result["notes"])
+
+    def test_unfilled_required_is_a_structured_field(self):
+        result = self._with_final(LONG_FINAL)
+        self.assertEqual(result["unfilled_required"], ["Why do you want to work here?"])
+
+    def test_unfilled_required_empty_when_none(self):
+        result = self._with_final("All required fields filled. Unfilled required fields: none")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["unfilled_required"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

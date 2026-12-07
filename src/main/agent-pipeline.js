@@ -83,13 +83,17 @@ async function runAgentLinks(urls, onStatus, opts = {}) {
       const filledCount = (result.filled || []).length;
       const parts = [];
       if (filledCount > 0) parts.push(`filled ${filledCount} field(s)`);
-      if (result.notes) parts.push(result.notes);
+      // issue #75: the full report now lives in notes (no 500-char cut) —
+      // keep the run.log line readable by trimming only here
+      if (result.notes) parts.push(String(result.notes).slice(0, 500));
       log(`[agent] ${url} - ${parts.join(' — ') || 'finished'}`);
-      // issue #56: surface the agent's completeness audit ("Unfilled required
-      // fields: ...") so the user sees exactly what is missing before they
-      // submit — the agent never clicks submit itself in AI mode
-      const unfilled = /unfilled required fields:?\s*(.+)/i.exec(result.notes || '');
-      const unfilledList = unfilled && unfilled[1].trim();
+      // issue #56/#75: surface the agent's completeness audit so the user
+      // sees exactly what is missing before they submit. Prefer the sidecar's
+      // structured `unfilled_required` field; fall back to the notes regex
+      // for older sidecars.
+      const unfilledList = Array.isArray(result.unfilled_required)
+        ? result.unfilled_required.join('; ')
+        : (/unfilled required fields:?\s*(.+)/i.exec(result.notes || '') || [])[1]?.trim();
       const notNone = unfilledList && !/^none\b/i.test(unfilledList);
       const reason =
         filledCount > 0
