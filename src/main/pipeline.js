@@ -200,7 +200,17 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
     }
 
     if (unanswered.length > 0) {
-      const reason = `needs attention: ${unanswered.length} required question(s) could not be answered confidently (configure an LLM in Profile Data > AI, or set BIDNOW_LLM_KEY): ${unanswered.slice(0, 5).join('; ')}`;
+      // When an LLM is configured the questions were asked and the model had
+      // no answer in the profile — the gap is the profile data, not the key.
+      // issue #54: demographic questions especially land here when the user
+      // has not filled the demographic fields in Profile Data.
+      const llmConfigured = Boolean((profile.llm && profile.llm.apiKey) || process.env.BIDNOW_LLM_KEY);
+      const reason =
+        `needs attention: ${unanswered.length} required question(s) could not be answered confidently — ` +
+        (llmConfigured
+          ? 'the LLM is configured but the profile has no answer for them; fill them in Profile Data (demographic questions: add your answers to the Demographics section) and retry'
+          : 'configure an LLM in Profile Data > AI, or set BIDNOW_LLM_KEY') +
+        `: ${unanswered.slice(0, 5).join('; ')}`;
       log(`[needs-attention] ${url} - ${reason}`);
       onStatus({ url, status: 'needs-attention', reason });
       await waitForResume();

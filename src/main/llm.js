@@ -20,7 +20,7 @@ const DEFAULT_BASE_URL = 'https://freeinference.org/v1';
 const DEFAULT_MODEL = 'deepseek-v4-flash';
 
 /** Profile fields that are safe and useful to send with a question. */
-const ANSWER_FIELDS = ['fullName', 'email', 'phone', 'location', 'linkedinUrl', 'portfolioUrl', 'coverLetter', 'customAnswers'];
+const ANSWER_FIELDS = ['fullName', 'email', 'phone', 'location', 'linkedinUrl', 'portfolioUrl', 'coverLetter', 'customAnswers', 'demographics'];
 
 /**
  * Resolve LLM config from settings, with env-var overrides.
@@ -49,7 +49,7 @@ function profileForPrompt(profile) {
   const out = {};
   for (const f of ANSWER_FIELDS) {
     const v = profile[f];
-    if (f === 'customAnswers') {
+    if (f === 'customAnswers' || f === 'demographics') {
       if (v && typeof v === 'object' && Object.keys(v).length > 0) out[f] = v;
     } else if (typeof v === 'string' && v.trim()) {
       out[f] = v;

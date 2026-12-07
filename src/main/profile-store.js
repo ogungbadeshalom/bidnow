@@ -20,6 +20,10 @@ function defaultProfile() {
     portfolioUrl: '',
     coverLetter: '',
     customAnswers: {},
+    // US standard demographic / self-identification answers. Filled by the
+    // user in Profile Data; sent to the LLM so demographic form questions
+    // ("U.S. Standard Demographic Questions" sections) can be answered.
+    demographics: {},
     // LLM settings: the API key stays in this local JSON, on device only.
     llm: { baseUrl: 'https://freeinference.org/v1', apiKey: '', model: 'deepseek-v4-flash' },
   };
@@ -50,6 +54,7 @@ class ProfileStore {
       ...defaultProfile(),
       ...raw,
       customAnswers: { ...(raw.customAnswers || {}) },
+      demographics: { ...(raw.demographics || {}) },
       llm: { ...defaultProfile().llm, ...(raw.llm || {}) },
     };
   }
@@ -61,7 +66,7 @@ class ProfileStore {
    * @returns {import('../shared/ipc').Profile} the saved profile
    */
   save(profile) {
-    const merged = { ...this.load(), ...profile, customAnswers: { ...(profile.customAnswers || {}) } };
+    const merged = { ...this.load(), ...profile, customAnswers: { ...(profile.customAnswers || {}) }, demographics: { ...(profile.demographics || {}) } };
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     const tmp = this.file + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(merged, null, 2), 'utf8');
