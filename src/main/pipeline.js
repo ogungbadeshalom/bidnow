@@ -23,7 +23,7 @@
 const { chromium } = require('playwright');
 const { detectAts, mapFields, detectAtsFromFrameUrls } = require('./field-mapping');
 const { isApplicationFormDocument } = require('./form-probe');
-const { answerWithLlm } = require('./llm');
+const { answerWithLlmDetailed, llmConfig } = require('./llm');
 
 const HUMAN_DELAY_MIN = 120;
 const HUMAN_DELAY_MAX = 480;
@@ -169,48 +169,59 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
     // Optional questions are only answered when confidently fillable: optional
     // selects are skipped entirely (LLM free text must never reach a select).
     const unanswered = [...unfilledRequired];
+    const unansweredDetails = unfilledRequired.map((label) => ({ label, why: 'field-fill failed' }));
+    let llmMissing = false;
+    let llmError = null;
     for (const q of customQuestions) {
       if (!q.required && q.type === 'select') {
         log(`[skip] optional select "${q.label || q.id}" left unanswered`);
         continue;
       }
-      const answer = await answerWithLlm(q, profile, profile.llm);
+      const { answer, error } = await answerWithLlmDetailed(q, profile, profile.llm);
+      if (error) {
+        llmError = error;
+        if (q.required) unansweredDetails.push({ label: q.label || q.id, why: `LLM call failed: ${error}` });
+        continue;
+      }
       if (answer != null) {
-        if (q.type === 'select') {
-          // select-type questions only accept a real option label
-          const filled = await fillField(formFrame, q, answer);
-          if (filled) {
-            log(`[llm] answered custom question "${q.label}" via LLM`);
-            await humanDelay();
-          } else if (q.required) {
-            unanswered.push(q.label || q.id);
-          }
-          continue;
-        }
+        // select-type questions only accept a real option label
         const filled = await fillField(formFrame, q, answer);
         if (filled) {
           log(`[llm] answered custom question "${q.label}" via LLM`);
           await humanDelay();
         } else if (q.required) {
-          unanswered.push(q.label || q.id);
+          const opts = Array.isArray(q.options) && q.options.length > 0 ? ` (options: ${q.options.slice(0, 10).join(', ')})` : '';
+          unansweredDetails.push({ label: q.label || q.id, why: `LLM answered "${answer}" but no option matched${opts}` });
         }
-      } else if (q.required) {
-        unanswered.push(q.label || q.id);
+        continue;
+      }
+      // answer == null && error == null: either no LLM configured, or the
+      // model said NO_ANSWER for this question
+      if (q.required) {
+        const configured = !!llmConfig(profile.llm);
+        if (!configured) llmMissing = true;
+        unansweredDetails.push({ label: q.label || q.id, why: configured ? 'LLM replied NO_ANSWER' : 'no LLM configured' });
       }
     }
 
-    if (unanswered.length > 0) {
-      // When an LLM is configured the questions were asked and the model had
-      // no answer in the profile — the gap is the profile data, not the key.
-      // issue #54: demographic questions especially land here when the user
-      // has not filled the demographic fields in Profile Data.
-      const llmConfigured = Boolean((profile.llm && profile.llm.apiKey) || process.env.BIDNOW_LLM_KEY);
-      const reason =
-        `needs attention: ${unanswered.length} required question(s) could not be answered confidently — ` +
-        (llmConfigured
-          ? 'the LLM is configured but the profile has no answer for them; fill them in Profile Data (demographic questions: add your answers to the Demographics section) and retry'
-          : 'configure an LLM in Profile Data > AI, or set BIDNOW_LLM_KEY') +
-        `: ${unanswered.slice(0, 5).join('; ')}`;
+    if (unansweredDetails.length > 0) {
+      let head;
+      if (llmError) {
+        head = `LLM call failed: ${llmError}`;
+      } else if (llmMissing) {
+        head = 'no LLM configured (configure one in Profile Data > AI, or set BIDNOW_LLM_KEY)';
+      } else {
+        // the LLM is configured; the gap is the profile data, not the key.
+        // issue #54: demographic questions especially land here when the user
+        // has not filled the demographic fields in Profile Data.
+        head =
+          'the profile has no answer for them; fill them in Profile Data (demographic questions: add your answers to the Demographics section) and retry';
+      }
+      const reason = `needs attention: ${unansweredDetails.length} required question(s) could not be answered confidently — ${head}: ${unansweredDetails
+        .slice(0, 5)
+        .map((d) => `${d.label} [${d.why}]`)
+        .join('; ')}`;
+
       log(`[needs-attention] ${url} - ${reason}`);
       onStatus({ url, status: 'needs-attention', reason });
       await waitForResume();
@@ -372,6 +383,13 @@ async function extractLiveFields(frame) {
       const type = el.tagName === 'TEXTAREA' ? 'textarea' : el.tagName === 'SELECT' ? 'select' : (el.getAttribute('type') || 'text').toLowerCase();
       if (['hidden', 'submit', 'button', 'checkbox', 'radio'].includes(type)) return;
       if (!visible(el)) return;
+      // issue #55: selects carry their option labels so the LLM can be
+      // prompted with the real choices and pick one verbatim
+      const options = type === 'select'
+        ? Array.from(el.querySelectorAll('option'))
+            .map((o) => (o.textContent || '').trim())
+            .filter(Boolean)
+        : undefined;
       out.push({
         id: el.id || el.name || `field_${i}`,
         type,
@@ -380,6 +398,7 @@ async function extractLiveFields(frame) {
         name: [el.getAttribute('name'), el.getAttribute('aria-label'), el.getAttribute('autocomplete'), el.id].filter(Boolean).join(' '),
         required: el.required || el.getAttribute('aria-required') === 'true',
         visible: true,
+        ...(options ? { options } : {}),
       });
     });
     return out;
@@ -393,8 +412,16 @@ async function fillFrameField(frame, field, value) {
   if (!(await el.isVisible().catch(() => false))) return false;
   if (field.type === 'select') {
     const options = await el.locator('option').allTextContents().catch(() => []);
-    // never guess: only select an option whose text confidently matches
-    const pick = options.find((o) => o && o.toLowerCase().includes(String(value).toLowerCase()));
+    // never guess: only select an option whose text confidently matches.
+    // issue #55: match in BOTH directions — the answer "United States"
+    // must match option "United States of America" and vice versa.
+    const needle = String(value).toLowerCase().trim();
+    const pick = options.find((o) => {
+      if (!o) return false;
+      const hay = o.toLowerCase().trim();
+      if (!hay || /^(select|choose|please select|--|—)/.test(hay)) return false; // placeholders never match
+      return hay.includes(needle) || needle.includes(hay);
+    });
     if (!pick) return false;
     await el.selectOption({ label: pick }).catch(() => {});
     return true;
