@@ -4,6 +4,22 @@ BidNow watches job links you paste, opens each application in a headed
 browser, fills the form from your saved profile, uploads your resume, and
 submits — with you watching the whole time.
 
+## Install (Windows)
+
+Download `BidNow-Setup-1.0.0.exe` and run it. Windows SmartScreen will show
+a warning on first run ("Windows protected your PC") because the installer
+is not code-signed — click **More info → Run anyway** to proceed. The app
+installs per-user and no administrator rights are required.
+
+## Building the installer
+
+```
+npm install
+npm run dist
+```
+
+The NSIS installer is written to `dist/BidNow-Setup-1.0.0.exe`.
+
 ## Setup
 
 1. Install dependencies and run tests:
