@@ -85,16 +85,20 @@ async function runAgentLinks(urls, onStatus, opts = {}) {
       if (filledCount > 0) parts.push(`filled ${filledCount} field(s)`);
       if (result.notes) parts.push(result.notes);
       log(`[agent] ${url} - ${parts.join(' — ') || 'finished'}`);
-      // VISION.md: the agent never clicks the final submit — the user
-      // reviews the filled form and submits. Reported as needs-attention
-      // with the filled state so the UI pauses for them.
-      onStatus({
-        url,
-        status: 'needs-attention',
-        reason: filledCount > 0
+      // issue #56: surface the agent's completeness audit ("Unfilled required
+      // fields: ...") so the user sees exactly what is missing before they
+      // submit — the agent never clicks submit itself in AI mode
+      const unfilled = /unfilled required fields:?\s*(.+)/i.exec(result.notes || '');
+      const unfilledList = unfilled && unfilled[1].trim();
+      const notNone = unfilledList && !/^none\b/i.test(unfilledList);
+      const reason =
+        filledCount > 0
           ? `AI agent filled ${filledCount} field(s)${result.notes ? ` — ${result.notes}` : ''}. Review and click Submit in the open browser window, then Resume.`
-          : 'AI agent could not confirm any filled fields. Check the form and fill anything missing in the open browser window, then click Resume.',
-      });
+          : 'AI agent could not confirm any filled fields. Check the form and fill anything missing in the open browser window, then click Resume.';
+      if (notNone) {
+        log(`[completeness] agent reports unfilled required fields: ${unfilledList}`);
+      }
+      onStatus({ url, status: 'needs-attention', reason });
       // issue #35: wait for the user's Resume before continuing — the sidecar
       // holds the browser open for this exact pause; after resume, tell the
       // sidecar it can close (it blocks on stdin until now)

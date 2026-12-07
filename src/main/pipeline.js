@@ -29,6 +29,7 @@ const { detectAts, mapFields, detectAtsFromFrameUrls } = require('./field-mappin
 const { isApplicationFormDocument } = require('./form-probe');
 const { answerWithLlmDetailed, llmConfig } = require('./llm');
 const { matchStandardAnswer } = require('./standard-answers');
+const { auditRequiredFields, selfHeal, manifestLine } = require('./completeness');
 
 const HUMAN_DELAY_MIN = 120;
 const HUMAN_DELAY_MAX = 480;
@@ -185,8 +186,7 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
     // (d) LLM generates only for genuinely novel questions.
     // Optional questions are only answered when confidently fillable: optional
     // selects are skipped entirely (LLM free text must never reach a select).
-    const unanswered = [...unfilledRequired];
-    const unansweredDetails = unfilledRequired.map((label) => ({ label, why: 'field-fill failed' }));
+    const tracked = unfilledRequired.map((label) => ({ label, why: 'field-fill failed' }));
     let llmMissing = false;
     let llmError = null;
     for (const q of customQuestions) {
@@ -221,7 +221,7 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
       const { answer, error } = await answerWithLlmDetailed(q, profile, profile.llm);
       if (error) {
         llmError = error;
-        if (q.required) unansweredDetails.push({ label: q.label || q.id, why: `LLM call failed: ${error}` });
+        if (q.required) tracked.push({ label: q.label || q.id, why: `LLM call failed: ${error}` });
         continue;
       }
       if (answer != null) {
@@ -232,7 +232,7 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
           await humanDelay();
         } else if (q.required) {
           const opts = Array.isArray(q.options) && q.options.length > 0 ? ` (options: ${q.options.slice(0, 10).join(', ')})` : '';
-          unansweredDetails.push({ label: q.label || q.id, why: `LLM answered "${answer}" but no option matched${opts}` });
+          tracked.push({ label: q.label || q.id, why: `LLM answered "${answer}" but no option matched${opts}` });
         }
         continue;
       }
@@ -241,24 +241,69 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
       if (q.required) {
         const configured = !!llmConfig(profile.llm);
         if (!configured) llmMissing = true;
-        unansweredDetails.push({ label: q.label || q.id, why: configured ? 'LLM replied NO_ANSWER' : 'no LLM configured' });
+        tracked.push({ label: q.label || q.id, why: configured ? 'LLM replied NO_ANSWER' : 'no LLM configured' });
       }
     }
 
-    if (unansweredDetails.length > 0) {
+    // ---- completeness verification pass (issue #56) ----
+    // after filling: audit the LIVE form for required fields still empty
+    // (per-ATS rules), self-heal with a bounded loop (second-chance mapping
+    // + LLM with select options), and only submit when nothing is left.
+    // The live audit is the source of truth; when it is unavailable (older
+    // evaluate targets / mocks), fall back to the tracked fill results.
+    const auditRaw = await auditRequiredFields(formFrame || page);
+    const auditShaped =
+      Array.isArray(auditRaw) &&
+      auditRaw.length > 0 &&
+      auditRaw.every((a) => a && typeof a.empty === 'boolean' && typeof a.id === 'string');
+
+    let audit = [];
+    let unanswerable = tracked;
+    if (auditShaped) {
+      audit = auditRaw;
+      const emptyCount = audit.filter((a) => a.empty).length;
+      log(`[completeness] audit: ${audit.length} required field(s), ${emptyCount} empty`);
+      if (emptyCount > 0) {
+        const { manifest, healed } = await selfHeal({
+          pageOrFrame: formFrame || page,
+          audit,
+          allFields: fields,
+          profile,
+          log,
+        });
+        for (const h of healed) log(`[completeness] healed: ${h}`);
+        log(`[completeness] ${manifestLine(manifest)}`);
+        unanswerable = manifest.unanswerable;
+      } else {
+        log(`[completeness] ${manifestLine({ required: audit.length, filled: audit.length, unanswerable: [] })}`);
+        unanswerable = [];
+      }
+    } else {
+      log('[completeness] live audit unavailable — using tracked fill results');
+    }
+
+    if (unanswerable.length > 0) {
+      // never submit a form with empty required fields: report exactly what
+      // is missing and why, with the completeness manifest in the reason
+      const configured = !!llmConfig(profile.llm);
+      const demographicGap = unanswerable.some((u) =>
+        /race|ethnic|gender|veteran|disability|demographic/i.test(u.label)
+      );
       let head;
       if (llmError) {
         head = `LLM call failed: ${llmError}`;
-      } else if (llmMissing) {
+      } else if (llmMissing && !configured) {
         head = 'no LLM configured (configure one in Profile Data > AI, or set BIDNOW_LLM_KEY)';
-      } else {
-        // the LLM is configured; the gap is the profile data, not the key.
-        // issue #54: demographic questions especially land here when the user
-        // has not filled the demographic fields in Profile Data.
+      } else if (demographicGap) {
+        // issue #54: demographic questions land here when the user has not
+        // filled the demographic fields in Profile Data
         head =
           'the profile has no answer for them; fill them in Profile Data (demographic questions: add your answers to the Demographics section) and retry';
+      } else {
+        // the LLM is configured (or not needed); the gap is the profile data
+        head = 'the profile has no answer for them; fill them in Profile Data and retry';
       }
-      const reason = `needs attention: ${unansweredDetails.length} required question(s) could not be answered confidently — ${head}: ${unansweredDetails
+      const reason = `needs attention: ${unanswerable.length} required question(s) could not be answered confidently — ${head}: ${unanswerable
         .slice(0, 5)
         .map((d) => `${d.label} [${d.why}]`)
         .join('; ')}`;
@@ -269,15 +314,20 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
       return;
     }
 
-    // submit (the submit button lives in the form's frame, if any)
+    // submit (the submit button lives in the form's frame, if any) — only
+    // reached when the completeness manifest shows zero unanswerable fields
     await clickSubmit(formFrame || page);
     await humanDelay(400, 900);
 
     // confirm success: URL change, confirmation text, or no validation errors
     const confirmed = await confirmSuccess(page, formFrame);
     if (confirmed.ok) {
-      log(`[submitted] ${url} - ${confirmed.how}`);
-      onStatus({ url, status: 'submitted' });
+      log(`[submitted] ${url} - ${confirmed.how} — completeness: ${auditShaped ? `required ${audit.length}, unfilled 0` : 'live audit unavailable'}`);
+      onStatus({
+        url,
+        status: 'submitted',
+        ...(auditShaped ? { manifest: { required: audit.length, filled: audit.length, unanswerable: [] } } : {}),
+      });
     } else {
       const reason = `could not confirm submission: ${confirmed.how}`;
       log(`[needs-attention] ${url} - ${reason}`);

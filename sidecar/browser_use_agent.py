@@ -99,6 +99,15 @@ def build_task(url: str, profile: dict[str, Any], resume_path: str | None) -> st
         "Do NOT create accounts, do NOT click any final submit / 'Submit "
         "application' button. STOP as soon as the form is filled (or you "
         "determine it cannot be filled) and report which fields you filled.",
+        # issue #56: completeness verification — the agent must audit the form
+        # before stopping and report every required field left empty, so the
+        # app can tell the user exactly what is missing and why. Never leave a
+        # required field empty without naming it in the final report.
+        "BEFORE stopping, audit the form: list every required field that is "
+        "still empty or unselected (inputs, dropdowns, radio groups, "
+        "checkboxes, file uploads). Include that list in your final report as "
+        "'Unfilled required fields: ...' (say 'none' when everything required "
+        "is filled).",
     ]
     return "\n".join(lines)
 
