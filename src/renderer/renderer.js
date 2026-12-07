@@ -20,15 +20,28 @@ const profileStatus = document.getElementById('profile-status');
 const FIELDS = ['fullName', 'email', 'phone', 'location', 'resumePath', 'linkedinUrl', 'portfolioUrl', 'coverLetter'];
 const LLM_FIELDS = ['llmBaseUrl', 'llmApiKey', 'llmModel'];
 
-let savedLlm = { baseUrl: '', apiKey: '', model: '' };
+let savedLlm = { baseUrl: '', apiKey: '', model: '', apiKeySaved: false };
+
+const keySavedIndicator = document.getElementById('llm-key-saved');
+const removeKeyRow = document.getElementById('llm-remove-key-row');
+const removeKeyCheckbox = document.getElementById('llm-remove-key');
+
+// The renderer never sees the key itself — only the boolean apiKeySaved
+// (issue #66), so it can show whether AI mode has a key and offer removal.
+function syncKeySavedDisplay() {
+  keySavedIndicator.hidden = !savedLlm.apiKeySaved;
+  removeKeyRow.hidden = !savedLlm.apiKeySaved;
+  if (!savedLlm.apiKeySaved) removeKeyCheckbox.checked = false;
+}
 
 bidnow.getProfile().then((profile) => {
   for (const field of FIELDS) form.elements[field].value = profile[field] || '';
-  savedLlm = profile.llm || { baseUrl: '', apiKey: '', model: '' };
+  savedLlm = profile.llm || { baseUrl: '', apiKey: '', model: '', apiKeySaved: false };
   form.elements.llmBaseUrl.value = savedLlm.baseUrl || '';
   form.elements.llmModel.value = savedLlm.model || '';
   // never echo the key back into the DOM; empty means "keep saved key"
   form.elements.llmApiKey.value = '';
+  syncKeySavedDisplay();
   syncResumeDisplay();
 });
 
@@ -43,6 +56,8 @@ form.addEventListener('submit', async (e) => {
     // only overwrite the stored key when a new one was typed
     apiKey: typedKey ? typedKey : savedLlm.apiKey,
     model: form.elements.llmModel.value.trim() || 'deepseek-v4-flash',
+    // explicit sentinel: erase the stored key (issue #66)
+    removeApiKey: typedKey ? false : removeKeyCheckbox.checked,
   };
   try {
     await bidnow.saveProfile(data);
@@ -52,6 +67,8 @@ form.addEventListener('submit', async (e) => {
   }
   savedLlm = data.llm;
   form.elements.llmApiKey.value = '';
+  removeKeyCheckbox.checked = false;
+  syncKeySavedDisplay();
   profileStatus.textContent = 'Saved';
   setTimeout(() => (profileStatus.textContent = ''), 2000);
 });

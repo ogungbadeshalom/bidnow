@@ -43,6 +43,8 @@
           <legend>AI <span class="hint-inline">(answers custom questions; key stays on this device)</span></legend>
           <label>Base URL <input name="llmBaseUrl" placeholder="https://freeinference.org/v1" /></label>
           <label>API key <input name="llmApiKey" type="password" autocomplete="off" placeholder="leave empty to keep saved key" /></label>
+          <span id="llm-key-saved" class="hint-inline" hidden>Key saved on this device</span>
+          <label class="hint" id="llm-remove-key-row" hidden><input type="checkbox" id="llm-remove-key" /> Remove saved key</label>
           <label>Model <input name="llmModel" placeholder="deepseek-v4-flash" /></label>
           <button type="button" id="test-llm">Test connection</button>
           <span id="llm-status" class="status"></span>
