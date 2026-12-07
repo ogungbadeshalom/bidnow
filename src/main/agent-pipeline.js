@@ -17,6 +17,7 @@
  */
 
 const { runSidecar } = require('./agent-sidecar');
+const { extractFilledFromReport } = require('./filled-from-report');
 
 /**
  * @param {string[]} urls
@@ -80,7 +81,12 @@ async function runAgentLinks(urls, onStatus, opts = {}) {
         continue;
       }
 
-      const filledCount = (result.filled || []).length;
+      // issue #74: browser-use 1.x removed the action history, so the sidecar
+      // may return filled: [] even on a successful fill. Fall back to the
+      // agent's own "FILLED FIELDS:" report in notes before claiming the
+      // form could not be confirmed filled.
+      const filledCount =
+        (result.filled || []).length || extractFilledFromReport(result.notes || '').length;
       const parts = [];
       if (filledCount > 0) parts.push(`filled ${filledCount} field(s)`);
       if (result.notes) parts.push(result.notes);
