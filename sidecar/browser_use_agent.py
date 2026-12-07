@@ -191,6 +191,32 @@ def main() -> int:
         status = getattr(history, "status", "completed")
         error = getattr(history, "error", None)
         if status != "completed" or error:
+            # issue #77: a transient LLM failure (e.g. deepseek-v4-flash 503
+            # bursts) ends the run with status 'error' after browser-use's one
+            # provider retry — that must not discard the fields already filled.
+            # Salvage what history shows was filled and report it, keeping the
+            # browser open for the user to review (the pipeline pauses on the
+            # success path, which is exactly the 'needs attention' pause the
+            # vision asks for when something is left to finish by hand).
+            filled = extract_filled(history)
+            if filled:
+                emit_progress(
+                    f"[sidecar] agent run failed (status {status}: {error or 'unknown error'}) "
+                    f"— reporting {len(filled)} field(s) already filled"
+                )
+                emit_result(
+                    {
+                        "ok": True,
+                        "ran": True,
+                        "filled": filled,
+                        "notes": f"agent stopped early: {error or status}. Fields already filled are listed; review the form and fill anything missing before submitting.",
+                    }
+                )
+                if browser_open:
+                    emit_progress("[sidecar] keeping browser open — waiting for Resume")
+                    sys.stdin.readline()
+                _stop_browser(browser)
+                return 0
             if browser_open:
                 _stop_browser(browser)
             emit_result(
