@@ -33,14 +33,16 @@ const PROFILE_FIELDS = [
   {
     key: 'firstName',
     tokens: ['first name', 'given name', 'forename'],
-    get: (p) => splitName(p.fullName).first,
+    // issue #78: the user's stored First name (Standard Answers) is
+    // authoritative; fall back to splitting fullName only when absent
+    get: (p) => stdName(p, 'firstName') || splitName(p.fullName).first,
   },
   {
     key: 'lastName',
     // 'last' alone is too broad ("Current/Last Company") — '='-prefixed
     // tokens only match when the whole label equals the token
     tokens: ['last name', 'surname', 'family name', '=last', '=lastname'],
-    get: (p) => splitName(p.fullName).last,
+    get: (p) => stdName(p, 'lastName') || splitName(p.fullName).last,
   },
   {
     key: 'email',
@@ -157,6 +159,12 @@ function mapFields(fields, profile, threshold = 0.5) {
     customQuestions.push(field);
   }
   return { matches, customQuestions };
+}
+
+/** issue #78: stored Standard Answers first/last name, when present. */
+function stdName(profile, key) {
+  const v = profile && profile.standardAnswers && profile.standardAnswers[key];
+  return typeof v === 'string' ? v.trim() : '';
 }
 
 /** @param {string} fullName */

@@ -196,6 +196,8 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
       }
 
       // (b) standard answer: a stored fact — never an LLM guess
+      // issue #78: stored firstName/lastName are authoritative for First
+      // Name / Last Name fields — never a guessed split of fullName.
       const std = matchStandardAnswer(q, profile);
       if (std) {
         const filled = await fillField(formFrame, q, std.value);
