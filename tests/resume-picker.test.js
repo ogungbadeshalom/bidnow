@@ -22,8 +22,10 @@ test('RESUME_PICK channel is namespaced and included in the contract', () => {
 test('main handles RESUME_PICK with a filtered native file dialog', () => {
   const src = read('src', 'main', 'index.js');
   assert.ok(src.includes('dialog.showOpenDialog'), 'main should open a native dialog');
-  // resume file types are filtered in the dialog itself
-  assert.match(src, /extensions:\s*\[.{0,40}'pdf'.{0,40}'docx'.{0,40}'doc'/s);
+  // resume file types are filtered in the dialog itself, from the shared
+  // RESUME_EXTENSIONS constant (same list the RESUME_PARSE handler enforces)
+  assert.match(src, /const RESUME_EXTENSIONS = \['pdf', 'docx', 'doc'\];/);
+  assert.match(src, /extensions:\s*RESUME_EXTENSIONS/);
   // cancelled dialog must not return a path
   assert.match(src, /canceled|filePaths/);
 });
