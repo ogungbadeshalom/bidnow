@@ -5,7 +5,7 @@ const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const { IPC } = require('../shared/ipc');
 const { ProfileStore } = require('./profile-store');
 const { RunLog } = require('./run-log');
-const { runLinks, parseLinks } = require('./pipeline');
+const { runLinks, parseLinksWithReport } = require('./pipeline');
 const { runAgentLinks } = require('./agent-pipeline');
 const { testLlmConnection } = require('./llm');
 const { parseResume } = require('./resume-parser');
@@ -117,8 +117,17 @@ function registerIpc() {
   let cancelFlag = null;
 
   ipcMain.handle(IPC.APPLY_RUN, async (_event, { text, mode }) => {
-    const urls = parseLinks(text);
+    const { urls, report } = parseLinksWithReport(text);
     const sender = _event.sender;
+    // nothing to run (empty/garbage input): return the skip report so the
+    // renderer can explain why nothing happened, instead of a dead click
+    // that "finishes" instantly with 0 links (issue #58)
+    if (urls.length === 0) {
+      runLog.write(
+        `Apply run skipped: no valid links (${report.empty} empty, ${report.invalid} invalid, ${report.duplicate} duplicate of ${report.totalLines} lines)`
+      );
+      return { ok: true, count: 0, report };
+    }
     runLog.write(`Apply run started with ${urls.length} link(s)${mode === 'ai' ? ' [AI agent mode]' : ''}`);
     const onStatus = (update) => {
       runLog.write(`[${update.status}] ${update.url}${update.reason ? ` - ${update.reason}` : ''}`);
@@ -146,11 +155,11 @@ function registerIpc() {
       const reason = `run failed: ${err && err.message ? err.message : String(err)}`;
       runLog.write(reason);
       for (const url of queued) onStatus({ url, status: 'failed', reason });
-      return { ok: false, count: urls.length, error: reason };
+      return { ok: false, count: urls.length, error: reason, report };
     }
     runLog.write('Apply run finished');
     cancelFlag = null;
-    return { ok: true, count: urls.length };
+    return { ok: true, count: urls.length, report };
   });
 }
 

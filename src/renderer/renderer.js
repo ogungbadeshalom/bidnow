@@ -193,9 +193,70 @@ applyBtn.addEventListener('click', async () => {
     li.querySelector('.state').className = 'state failed';
     statusList.appendChild(li);
   };
+
+  /** Explain a 0-link run: why nothing happened (issue #58). */
+  const showSkippedInput = (report) => {
+    const r = report || { empty: 0, invalid: 0, duplicate: 0 };
+    const li = document.createElement('li');
+    li.className = 'notice';
+    li.innerHTML = '<span class="url"></span><span class="state"></span>';
+    li.querySelector('.url').textContent = 'Apply run';
+    li.querySelector('.state').className = 'state notice';
+    let message;
+    if (!linksBox.value.trim()) {
+      message = 'No links to apply — the input is empty.';
+    } else {
+      const skipped = [];
+      if (r.invalid) skipped.push(`${r.invalid} invalid line${r.invalid === 1 ? '' : 's'} skipped`);
+      if (r.duplicate) skipped.push(`${r.duplicate} duplicate${r.duplicate === 1 ? '' : 's'} skipped`);
+      message = `No links to apply.${skipped.length ? ` ${skipped.join(', ')}.` : ''}`;
+    }
+    li.querySelector('.state').textContent = message;
+    statusList.appendChild(li);
+  };
+
+  /** Count final states of the run's rows. Pure so tests can check it. */
+  function summarizeRowStates(rowMap) {
+    const counts = { submitted: 0, failed: 0, 'needs-attention': 0 };
+    for (const li of rowMap.values()) {
+      const state = li.querySelector('.state');
+      const status = (state.className || '').split(/\s+/).filter((c) => c !== 'state').join(' ');
+      if (status in counts) counts[status] += 1;
+    }
+    return counts;
+  }
+  window.__bidnowSummarizeRowStates = summarizeRowStates;
+
+  /**
+   * One-line run summary computed from the final row states, so the user
+   * knows whether to close the window or re-run failures (issue #58).
+   */
+  const showRunSummary = (result, rowMap) => {
+    const counts = summarizeRowStates(rowMap);
+    const parts = [];
+    if (counts.submitted) parts.push(`${counts.submitted} submitted`);
+    if (counts.failed) parts.push(`${counts.failed} failed`);
+    if (counts['needs-attention']) parts.push(`${counts['needs-attention']} needs attention`);
+    const notes = [];
+    if (result.report && result.report.duplicate) {
+      notes.push(`${result.report.duplicate} duplicate${result.report.duplicate === 1 ? '' : 's'} skipped`);
+    }
+    const li = document.createElement('li');
+    li.className = 'summary';
+    li.innerHTML = '<span class="url"></span><span class="state"></span>';
+    li.querySelector('.url').textContent = 'Summary';
+    let message = parts.length ? `Done: ${parts.join(', ')}.` : 'Done.';
+    if (notes.length) message += ` (${notes.join(', ')})`;
+    li.querySelector('.state').textContent = message;
+    li.querySelector('.state').className = 'state summary';
+    statusList.appendChild(li);
+  };
+
   try {
     const result = await bidnow.applyNow(linksBox.value, document.getElementById('ai-mode').checked ? 'ai' : 'deterministic');
     if (result && result.ok === false && result.error) showRunFailure(result.error);
+    else if (result && result.count === 0) showSkippedInput(result.report);
+    else if (result && result.ok) showRunSummary(result, rows);
   } catch (err) {
     showRunFailure(err && err.message ? err.message : String(err));
   } finally {
