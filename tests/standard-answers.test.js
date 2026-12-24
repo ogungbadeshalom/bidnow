@@ -97,7 +97,8 @@ const OPTIONS = {
 };
 
 /** Greenhouse-style form with standard + novel questions. */
-function standardFormBrowser(logs) {
+function standardFormBrowser(logs, opts = {}) {
+  const unfillable = new Set(opts.unfillable || []);
   const page = {
     setDefaultTimeout() {},
     async goto() {},
@@ -113,7 +114,7 @@ function standardFormBrowser(logs) {
           return 'Thanks for your application!';
         },
         async isVisible() {
-          return true;
+          return !unfillable.has(id);
         },
         async count() {
           return 1;
@@ -239,6 +240,29 @@ test('issue #60: questions with no standard answer and no confident generation l
       const last = updates[updates.length - 1];
       assert.equal(last.status, 'needs-attention');
       assert.match(last.reason, /4 required question/);
+    }
+  );
+});
+
+test('issue #87: stored standard answer that cannot be filled on a required non-select field reports needs-attention, not a ReferenceError', async () => {
+  const logs = { fill: [], select: [] };
+  await withMockedLlm(
+    () => ({ ok: true, json: async () => ({ choices: [{ message: { content: 'NO_ANSWER' } }] }) }),
+    async () => {
+      const { browser } = standardFormBrowser(logs, { unfillable: ['yrs'] });
+      const updates = [];
+      const logLines = [];
+      await runLinks(['https://boards.greenhouse.io/x'], (u) => updates.push(u), {
+        browser,
+        profile: PROFILE,
+        runLog: { write: (m) => logLines.push(m) },
+      });
+      const last = updates[updates.length - 1];
+      assert.equal(last.status, 'needs-attention', `unexpected failure: ${last.reason}`);
+      assert.doesNotMatch(last.reason, /unexpected error/);
+      assert.match(last.reason, /years of relevant work experience/i);
+      assert.match(last.reason, /standard answer/i);
+      assert.ok(logLines.some((l) => l.includes('[completeness]')), 'completeness audit must still run');
     }
   );
 });

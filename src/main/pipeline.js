@@ -209,7 +209,7 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
         // stored answer did not match any form option; fall through to LLM
         // (which gets the actual option list) rather than marking unfilled
         if (q.type !== 'select') {
-          if (q.required) unanswered.push(q.label || q.id);
+          if (q.required) tracked.push({ label: q.label || q.id, why: `stored standard answer (${std.key}) could not be filled` });
           continue;
         }
       }
