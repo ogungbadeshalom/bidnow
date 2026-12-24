@@ -125,16 +125,30 @@ function registerIpc() {
     return { ok: true };
   });
 
+  // The pause is cancel-aware (issue #89): if the user already clicked Cancel
+  // while the link was still filling, the flag is set before any pause exists
+  // — resolve immediately instead of parking the link forever.
   const waitForResume = () =>
     new Promise((resolve) => {
+      if (cancelFlag && cancelFlag.cancelled) {
+        resolve();
+        return;
+      }
       resumeResolve = resolve;
     });
 
   // user cancelled the running apply batch: flip the shared flag; the runner
-  // checks it between links (the current link always finishes). Safe to call
-  // when no run is active — the flag object is simply replaced next run.
+  // checks it between links (the current link always finishes), and a run
+  // paused at needs-attention is woken right here so Cancel ends the run
+  // instead of leaving it stuck (issue #89). Safe to call when no run is
+  // active — the flag object is simply replaced next run.
   ipcMain.handle(IPC.APPLY_CANCEL, () => {
     if (cancelFlag) cancelFlag.cancelled = true;
+    if (resumeResolve) {
+      const wake = resumeResolve;
+      resumeResolve = null;
+      wake();
+    }
     return { ok: true };
   });
   let cancelFlag = null;

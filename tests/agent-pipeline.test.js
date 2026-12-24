@@ -133,13 +133,15 @@ test('agent mode: cancel flag fails remaining links and never calls the sidecar 
     sidecar: { runImpl },
     cancel,
   });
-  // link 1 finishes naturally (filling + needs-attention pause), 2 and 3 are
-  // failed with a cancelled reason and the sidecar is never invoked for them
+  // link 1 pauses (filling + needs-attention), but Cancel lands during its
+  // run, so the pause is woken by Cancel and the link is finalized as
+  // cancelled — its sidecar browser is closed and the run ends (issue #89).
+  // Links 2 and 3 are failed with a cancelled reason; the sidecar is never
+  // invoked for them.
   assert.deepEqual(filledUrls, ['https://a.com/1']);
   const nonFilling = updates.filter((u) => u.status !== 'filling');
-  assert.deepEqual(nonFilling.map((u) => u.status), ['needs-attention', 'failed', 'failed']);
-  assert.match(nonFilling[1].reason, /cancelled/i);
-  assert.match(nonFilling[2].reason, /cancelled/i);
+  assert.deepEqual(nonFilling.map((u) => u.status), ['needs-attention', 'failed', 'failed', 'failed']);
+  assert.ok(nonFilling.slice(1).every((u) => /cancelled/i.test(u.reason)));
 });
 
 test('agent mode: cancel mid-fill (sidecar killed) marks that link failed with a cancelled reason, no needs-attention pause', async () => {
