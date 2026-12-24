@@ -1,0 +1,12 @@
+﻿✔ issue #89 — agent mode: Cancel during the paused link wakes the run, closes the sidecar browser, fails the rest (16.276ms)
+✔ issue #89 — agent mode: Cancel during a ran-but-failed pause also wakes the run (86.7867ms)
+✔ issue #89 — deterministic: Cancel during a needs-attention pause finishes the run without Resume (432.8271ms)
+✔ issue #89 — deterministic: Cancel mid-fill still unblocks the needs-attention pause reached later (821.7794ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5754.6968
