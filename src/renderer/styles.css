@@ -16,6 +16,11 @@
    `[data-theme="light"]` block overriding the variables below. */
 
 * { box-sizing: border-box; }
+
+/* The hidden attribute must always win over author display rules (issue #91):
+   `label { display: flex }` otherwise overrides the user-agent
+   `[hidden] { display: none }` rule and keeps #llm-remove-key-row visible. */
+[hidden] { display: none !important; }
 body {
   margin: 0;
   display: flex;
