@@ -100,11 +100,17 @@ function answerFromResponse(data) {
   if (!text || text === 'NO_ANSWER') return null;
   try {
     const parsed = JSON.parse(text);
-    if (parsed && typeof parsed === 'object' && typeof parsed.answer === 'string') {
-      const a = parsed.answer.trim();
-      if (a && a !== 'NO_ANSWER') return a;
-      return null;
+    // issue #99: a reply that parses as JSON must be a string or the
+    // {"answer": string} envelope — never fall back to the raw JSON text.
+    if (typeof parsed === 'string') {
+      const s = parsed.trim();
+      return s && s !== 'NO_ANSWER' ? s : null;
     }
+    if (parsed && typeof parsed === 'object') {
+      const a = typeof parsed.answer === 'string' ? parsed.answer.trim() : '';
+      return a && a !== 'NO_ANSWER' ? a : null;
+    }
+    return null; // JSON number / boolean / null reply — nothing usable
   } catch {
     // model replied with plain text despite the JSON instruction — accept it
   }
