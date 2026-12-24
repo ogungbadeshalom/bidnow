@@ -60,7 +60,7 @@ async function runAgentLinks(urls, onStatus, opts = {}) {
           resumePath: profile.resumePath || undefined,
           llm: profile.llm || undefined,
         },
-        { pythonPath: opts.sidecar && opts.sidecar.pythonPath, log }
+        { pythonPath: opts.sidecar && opts.sidecar.pythonPath, log, cancel }
       );
 
       if (!result.ok) {
