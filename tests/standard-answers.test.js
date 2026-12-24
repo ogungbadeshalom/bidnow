@@ -82,6 +82,80 @@ test('schema: seed set covers the issue list and groups are renderer-ready', () 
   assert.ok(STANDARD_GROUPS.length >= 4);
 });
 
+// --- issue #90: '='-prefixed phrasings keep their label-equality semantics ---
+
+test('issue #90: "=last" no longer matches "Last Company"/"Last salary"/"last job" questions', () => {
+  assert.equal(matchStandardKey({ label: 'Last Company', name: 'last_company' }), null);
+  assert.equal(matchStandardKey({ label: 'Last salary' }), null);
+  assert.equal(matchStandardKey({ label: 'What was your last job?' }), null);
+});
+
+test('issue #90: "=last" still matches the bare label it is guarding', () => {
+  assert.equal(matchStandardKey({ label: 'Last', name: 'last_name' }), 'lastName');
+  assert.equal(matchStandardKey({ label: 'Last*' }), 'lastName');
+});
+
+// --- issue #90: every stored schema key is reachable by matching ---
+
+test('issue #90: "Visa sponsorship in the future" matches visaSponsorshipFuture, not visaSponsorship', () => {
+  assert.equal(matchStandardKey({ label: 'Visa sponsorship in the future' }), 'visaSponsorshipFuture');
+  // the combined now+future question must keep resolving to visaSponsorship
+  assert.equal(
+    matchStandardKey({ label: 'Will you now or in the future require sponsorship for employment visa status?' }),
+    'visaSponsorship'
+  );
+  const m = matchStandardAnswer({ label: 'Visa sponsorship in the future', type: 'select' }, { standardAnswers: { visaSponsorshipFuture: 'Yes' } });
+  assert.ok(m, 'stored future answer must fill the future question');
+  assert.equal(m.key, 'visaSponsorshipFuture');
+  assert.equal(m.value, 'Yes');
+});
+
+test('issue #90: "Relocation cities" matches relocationCities; the yes/no relocate question stays relocation', () => {
+  assert.equal(matchStandardKey({ label: 'Relocation cities (optional)' }), 'relocationCities');
+  assert.equal(matchStandardKey({ label: 'Are you willing to relocate?' }), 'relocation');
+});
+
+test('issue #90: "Earliest start date" matches earliestStartDate; "When can you start?" stays noticePeriod', () => {
+  assert.equal(matchStandardKey({ label: 'Earliest start date' }), 'earliestStartDate');
+  assert.equal(matchStandardKey({ label: 'What is the earliest date you can start?' }), 'earliestStartDate');
+  assert.equal(matchStandardKey({ label: 'When can you start?' }), 'noticePeriod');
+});
+
+test('issue #90: every stored standard key is reachable from a representative form question', () => {
+  const representative = {
+    firstName: 'First name',
+    lastName: 'Last name',
+    country: 'Country',
+    city: 'City',
+    workAuthorization: 'Are you legally authorized to work in the US?',
+    visaSponsorship: 'Will you now or in the future require sponsorship for employment visa status?',
+    visaSponsorshipFuture: 'Visa sponsorship in the future',
+    relocation: 'Are you willing to relocate?',
+    relocationCities: 'Which cities are you willing to relocate to?',
+    yearsOfExperience: 'How many years of relevant work experience do you have?',
+    degree: 'Highest degree',
+    university: 'University',
+    graduationYear: 'Graduation year',
+    currentCompany: 'Current company',
+    currentTitle: 'Current title',
+    noticePeriod: 'When can you start?',
+    earliestStartDate: 'Earliest start date',
+    salaryExpectation: 'What are your salary expectations?',
+    referralSource: 'How did you hear about us?',
+    gender: 'Gender',
+    raceEthnicity: 'Race / ethnicity',
+    veteran: 'Veteran status',
+    disability: 'Disability status',
+    linkedinUrl: 'LinkedIn URL',
+    githubUrl: 'GitHub URL',
+    portfolioUrl: 'Portfolio URL',
+  };
+  assert.deepEqual(Object.keys(representative).sort(), [...STANDARD_KEYS].sort(), 'representatives must cover every schema key exactly');
+  for (const key of STANDARD_KEYS) {
+    assert.equal(matchStandardKey({ label: representative[key] }), key, `"${representative[key]}" must match ${key}`);
+  }
+});
+
 // --- pipeline: matching order (b) standard answer before (c) LLM ---
 
 const QUESTIONS = [

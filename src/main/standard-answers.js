@@ -26,6 +26,11 @@ const STANDARD_KEYS = STANDARD_GROUPS.flatMap((g) => g.fields.map((f) => f.key))
 // field name. A phrasing matches when the normalized question text contains
 // the normalized phrasing (for short phrasings) or shares a keyword overlap
 // (for longer ones) — see matchStandardAnswer.
+//
+// issue #90: a phrasing prefixed with '=' (the field-mapping.js convention,
+// e.g. '=last') is label-equality-only: it matches just when the question's
+// label equals the word after '='. normalizeQuestion must never erase the
+// marker — it would turn the guarded token into a bare over-broad keyword.
 const STANDARD_PHRASINGS = {
   // issue #78: explicit stored first/last names are authoritative for First
   // Name / Last Name form fields — never a guessed split of fullName.
@@ -53,7 +58,14 @@ const STANDARD_PHRASINGS = {
     'require visa',
     'do you need a visa',
   ],
+  // issue #90: the future-only sponsorship question is its own stored key;
+  // the combined now+future phrasing stays with visaSponsorship above.
+  visaSponsorshipFuture: ['visa sponsorship in the future', 'sponsorship in the future'],
   relocation: ['willing to relocate', 'are you willing to relocate', 'able to relocate', 'open to relocating', 'relocate'],
+  // issue #90: stored schema key. The longer 'are you willing to relocate to'
+  // phrasing (cities question) out-scores relocation's yes/no phrasings via
+  // the longer-phrasing tiebreak in matchStandardKey.
+  relocationCities: ['relocation cities', 'are you willing to relocate to'],
   yearsOfExperience: ['years of experience', 'years of professional experience', 'how many years', 'years experience', 'years of relevant experience'],
   degree: ['highest degree', 'level of education', 'education level', 'degree'],
   university: ['university', 'college', 'school', 'institution'],
@@ -61,6 +73,9 @@ const STANDARD_PHRASINGS = {
   currentCompany: ['current company', 'current employer', 'most recent employer', 'where do you currently work', 'company you work'],
   currentTitle: ['current title', 'current role', 'job title', 'current position', 'most recent title'],
   noticePeriod: ['notice period', 'notice', 'when can you start', 'available to start', 'availability'],
+  // issue #90: stored schema key — "Earliest start date" / "What is the
+  // earliest date you can start?" want the stored date, not the notice weeks.
+  earliestStartDate: ['earliest start date', 'earliest date you can start'],
   salaryExpectation: ['salary expectation', 'expected salary', 'salary requirement', 'compensation expectation', 'desired salary', 'what are your salary', 'pay expectation'],
   referralSource: ['how did you hear', 'referral source', 'where did you hear', 'how did you find', 'referred by'],
   gender: ['what is your gender', 'i identify my gender', 'gender'],
@@ -93,29 +108,58 @@ function keywords(s) {
 }
 
 /**
+ * issue #90: contains-match at token boundaries. Normalized text separates
+ * tokens with spaces and slashes, so a phrasing must match whole tokens only —
+ * a plain substring hit makes `city` match inside "ethni**city**" (Race /
+ * Ethnicity would fill the City answer).
+ */
+function includesPhrase(text, p) {
+  return new RegExp(`(?:^|[/\\s])${p}(?:$|[/\\s])`).test(text);
+}
+
+/**
  * Fuzzy-match a form question against the standard question set.
  * @param {{ label?: string, name?: string, placeholder?: string, type?: string }} question
  * @returns {string|null} the standard answer key, or null when the question
  *   is not a well-known standard question
  */
 function matchStandardKey(question) {
+  const label = normalizeQuestion(question.label);
   const text = normalizeQuestion([question.label, question.name, question.placeholder].filter(Boolean).join(' '));
   if (!text) return null;
   let best = null;
   let bestScore = 0;
+  let bestWords = 0;
   for (const [key, phrasings] of Object.entries(STANDARD_PHRASINGS)) {
     for (const phrasing of phrasings) {
-      const p = normalizeQuestion(phrasing);
       let score = 0;
-      if (text.includes(p)) {
-        score = 0.6 + Math.min(p.split(' ').length, 5) * 0.08;
-      } else if (!CONTAINS_ONLY.has(p)) {
-        const pk = keywords(phrasing);
-        const overlap = [...pk].filter((w) => text.includes(w)).length;
-        if (pk.size > 0 && overlap / pk.size >= 0.6) score = 0.5 + overlap / pk.size * 0.2;
+      let words = 0;
+      if (phrasing.startsWith('=')) {
+        // issue #90: '='-prefixed phrasings are label-equality-only (the
+        // field-mapping.js convention). The '=' must not be normalized away —
+        // that would leave a bare keyword that over-matches ("Last Company").
+        const eq = normalizeQuestion(phrasing.slice(1));
+        if (eq && label === eq) {
+          score = 1.0;
+          words = 1;
+        }
+      } else {
+        const p = normalizeQuestion(phrasing);
+        words = p.split(' ').length;
+        if (includesPhrase(text, p)) {
+          score = 0.6 + Math.min(words, 5) * 0.08;
+        } else if (!CONTAINS_ONLY.has(p)) {
+          const pk = keywords(phrasing);
+          const overlap = [...pk].filter((w) => text.includes(w)).length;
+          if (pk.size > 0 && overlap / pk.size >= 0.6) score = 0.5 + overlap / pk.size * 0.2;
+        }
       }
-      if (score > bestScore) {
+      // equal scores: the longer matched phrasing is the more specific signal
+      // (relocationCities' "are you willing to relocate to" outranks
+      // relocation's "are you willing to relocate" on the cities question)
+      if (score > bestScore || (score > 0 && score === bestScore && words > bestWords)) {
         bestScore = score;
+        bestWords = words;
         best = key;
       }
     }
