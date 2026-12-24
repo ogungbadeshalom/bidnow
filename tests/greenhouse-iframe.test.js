@@ -81,7 +81,7 @@ function stripeLikeBrowser() {
             if (!isSearch && applied && sel === 'body') return 'Thank you for your application!';
             return '';
           },
-          async setInputFiles(p) {
+          async setInputFiles() {
             events.push('resume:uploaded');
           },
           first() {

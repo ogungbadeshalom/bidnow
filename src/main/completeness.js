@@ -1,5 +1,10 @@
 'use strict';
 
+// auditRequiredFieldsDocument (and the radio-group CSS escape) run inside the
+// page: Playwright serializes them via frame.evaluate, so they legitimately
+// see browser globals that never exist in Node.
+/* global document, window, CSS */
+
 /**
  * Completeness verification pass (issue #56).
  *

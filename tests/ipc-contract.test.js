@@ -26,7 +26,7 @@ test('ipc channels are namespaced and frozen', () => {
 test('preload bridge only calls channels from the shared contract', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'preload', 'index.js'), 'utf8');
   for (const channel of Object.values(IPC)) {
-    assert.ok(src.includes(`IPC.`), 'preload should reference IPC constants');
+    assert.ok(src.includes('IPC.'), `preload should reference IPC constants (checking ${channel})`);
   }
   // no raw string channel names smuggled into the preload
   assert.equal(/ipcRenderer\.(invoke|on|send)\(\s*['"`]/.test(src), false);

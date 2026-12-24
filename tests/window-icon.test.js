@@ -14,7 +14,6 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -27,7 +26,6 @@ function resolveIconOption() {
   const pathMod = require('node:path');
   const fakeApp = { getAppPath: () => ROOT, isPackaged: false };
   const dirname = path.join(ROOT, 'src', 'main');
-  // eslint-disable-next-line no-new-func
   const evalExpr = new Function('__dirname', 'path', 'app', `return ${m[1]};`);
   return evalExpr(dirname, pathMod, fakeApp);
 }

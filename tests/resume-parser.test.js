@@ -55,7 +55,6 @@ test('empty file returns empty result', async () => {
 
 test('missing pdf-parse dependency surfaces a setup error, not a silent empty parse', async () => {
   // Simulate a fresh worktree where node_modules is incomplete.
-  const realRequire = require;
   const modPath = require.resolve('../src/main/resume-parser');
   delete require.cache[modPath];
   require.cache[require.resolve('pdf-parse')] &&

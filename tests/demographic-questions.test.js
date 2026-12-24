@@ -64,7 +64,7 @@ function demographicFormBrowser() {
           return [];
         },
         async setInputFiles() {},
-        locator(sub) {
+        locator() {
           return {
             async allTextContents() {
               return OPTIONS[id] || [];
@@ -112,7 +112,7 @@ function withMockedLlm(prompts, fn) {
     let profileJson = {};
     try {
       profileJson = JSON.parse(prompt.split('Profile:')[1].split('\n\nQuestion')[0].trim());
-    } catch {}
+    } catch { /* malformed/missing profile JSON — demo answers simply stay empty */ }
     const demo = profileJson.demographics || {};
     const answer =
       ANSWERS[label] != null && Object.values(demo).some((v) => v === ANSWERS[label])

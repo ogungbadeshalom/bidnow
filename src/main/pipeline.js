@@ -1,5 +1,9 @@
 'use strict';
 
+/* global document, window, CSS */
+// extractLiveFields's evaluate callback is serialized into the page by
+// Playwright — it runs in Chromium, so those browser globals are by design.
+
 /**
  * Real apply pipeline: launches headed Playwright Chromium from the main
  * process and walks each link: reach form -> detect ATS -> map fields ->
@@ -358,7 +362,7 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
  *   clicked, and whether the page was reloaded while hunting for the form —
  *   used to give a precise needs-attention reason when no form appears.
  */
-async function openApplicationForm(page, ats) {
+async function openApplicationForm(page, _ats) {
   const hasApplicationForm = async (frame) => {
     try {
       // issue #33: a lone labeled email input (Stripe careers "Enter work

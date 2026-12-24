@@ -1,5 +1,9 @@
 'use strict';
 
+/* global window */
+// Dual environment: required by main (CommonJS) and loaded in the renderer
+// as a plain script — the window publish below is typeof-guarded.
+
 /**
  * Schema of the Standard Answers section (issue #60), shared between the
  * main process (standard-answers.js) and the plain-script renderer (no

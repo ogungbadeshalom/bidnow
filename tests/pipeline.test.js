@@ -167,9 +167,6 @@ function selectFormBrowser(optionLabels) {
     async waitForLoadState() {},
     locator(sel) {
       const isBody = sel === 'body';
-      const isSelect =
-        sel.includes('location') ||
-        (sel.startsWith('#') && optionLabels && sel !== '#email' && sel !== 'form input:not([type=hidden]), form textarea, form [role="textbox"]');
       const self = {
         async innerText() {
           return '';
@@ -195,7 +192,7 @@ function selectFormBrowser(optionLabels) {
         locator(sub) {
           return self._sub(sub);
         },
-        _sub(sub) {
+        _sub() {
           // sub-locator for <option> elements inside the select
           const subObj = {
             async allTextContents() {

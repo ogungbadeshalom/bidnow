@@ -17,7 +17,6 @@ const { chromium } = require('playwright');
 
 const {
   auditRequiredFields,
-  auditRequiredFieldsDocument,
   selfHeal,
   manifestFrom,
   manifestLine,
@@ -120,67 +119,6 @@ test('issue #56: manifest counts required/filled and keeps honest reasons', () =
 });
 
 /* -------------------- self-heal loop -------------------- */
-
-function healingBrowser({ selectOptions = ['Select…', 'Male', 'Female'] } = {}) {
-  const state = { fillCalls: [], selects: [], values: {} };
-  const page = {
-    setDefaultTimeout() {},
-    async goto() {},
-    url: () => 'https://boards.greenhouse.io/embed/job_app?token=x',
-    async title() {
-      return 'Apply — Greenhouse';
-    },
-    async waitForLoadState() {},
-    locator() {
-      const self = {
-        async isVisible() {
-          return true;
-        },
-        async count() {
-          return 1;
-        },
-        async click() {},
-        async fill(v) {
-          state.fillCalls.push(v);
-        },
-        async selectOption(o) {
-          state.selects.push(o);
-        },
-        async allTextContents() {
-          return selectOptions;
-        },
-        async innerText() {
-          return '';
-        },
-        async setInputFiles() {},
-        locator() {
-          return self;
-        },
-        first() {
-          return self;
-        },
-      };
-      return self;
-    },
-    async evaluate(fnOrField) {
-      // auditRequiredFields serializes a no-arg function; fillFrameField's
-      // frame.evaluate is not used here (fill is injected in these tests)
-      if (typeof fnOrField === 'function' && String(fnOrField).includes('empty')) {
-        return [
-          { id: 'gender', type: 'select', label: 'What is your gender?', required: true, empty: state.selects.length === 0 },
-          { id: 'note', type: 'text', label: 'Anything else?', required: true, empty: state.fillCalls.length === 0 },
-        ];
-      }
-      return [
-        { id: 'gender', type: 'select', label: 'What is your gender?', placeholder: '', name: 'gender', required: true, visible: true, options: selectOptions },
-        { id: 'note', type: 'text', label: 'Anything else?', placeholder: '', name: 'note', required: true, visible: true },
-      ];
-    },
-    async close() {},
-  };
-  const context = { newPage: async () => page };
-  return { browser: { newContext: async () => context, close: async () => {} }, state };
-}
 
 test('issue #56: self-heal fills from second-chance mapping and LLM with options, bounded passes', async () => {
   const llmCalls = [];
