@@ -27,13 +27,14 @@ const EXPERIENCE_HEADINGS = new Set(['experience', 'work experience', 'employmen
 
 /**
  * Lines that look like a person's name: 2–4 short words, letters only,
- * not a heading or a contact detail.
+ * not a heading or a contact detail. Letter classes are Unicode-aware so
+ * accented names (José García, Müller, …) are accepted too (issue #100).
  */
 function isNameLike(line) {
   if (line.length > 40 || /\d|@|https?:|:/i.test(line)) return false;
   const words = line.split(/\s+/);
   if (words.length < 2 || words.length > 4) return false;
-  return words.every((w) => /^[A-Z][a-zA-Z'’.-]*$/.test(w) || /^[A-Z.]$/.test(w));
+  return words.every((w) => /^[\p{Lu}][\p{L}'’.-]*$/u.test(w) || /^[\p{Lu}.]$/u.test(w));
 }
 
 function isSectionHeading(line) {

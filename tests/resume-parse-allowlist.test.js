@@ -2,7 +2,7 @@
 
 /**
  * Regression test for issue #67: the RESUME_PARSE IPC handler must enforce
- * the same extension allowlist as the RESUME_PICK file dialog (pdf/docx/doc)
+ * the same extension allowlist as the RESUME_PICK file dialog (pdf/docx)
  * and reject directories — any other path must return the empty parse result
  * without reading the file, instead of parsing whatever absolute path the
  * renderer sends.
@@ -73,7 +73,7 @@ test('RESUME_PARSE rejects a non-resume file extension (.txt)', async () => {
   assert.deepEqual(
     result,
     empty,
-    'a .txt file must not be parsed — only pdf/docx/doc are allowed'
+    'a .txt file must not be parsed — only pdf/docx are allowed'
   );
 });
 

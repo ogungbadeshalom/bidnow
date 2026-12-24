@@ -23,8 +23,9 @@ test('main handles RESUME_PICK with a filtered native file dialog', () => {
   const src = read('src', 'main', 'index.js');
   assert.ok(src.includes('dialog.showOpenDialog'), 'main should open a native dialog');
   // resume file types are filtered in the dialog itself, from the shared
-  // RESUME_EXTENSIONS constant (same list the RESUME_PARSE handler enforces)
-  assert.match(src, /const RESUME_EXTENSIONS = \['pdf', 'docx', 'doc'\];/);
+  // RESUME_EXTENSIONS constant (same list the RESUME_PARSE handler enforces).
+  // Legacy .doc is excluded (issue #100): binary OLE files parse as mojibake.
+  assert.match(src, /const RESUME_EXTENSIONS = \['pdf', 'docx'\];/);
   assert.match(src, /extensions:\s*RESUME_EXTENSIONS/);
   // cancelled dialog must not return a path
   assert.match(src, /canceled|filePaths/);
