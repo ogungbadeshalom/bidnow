@@ -91,13 +91,16 @@ form.addEventListener('submit', async (e) => {
     // explicit sentinel: erase the stored key (issue #66)
     removeApiKey: typedKey ? false : removeKeyCheckbox.checked,
   };
+  let savedProfile;
   try {
-    await bidnow.saveProfile(data);
+    savedProfile = await bidnow.saveProfile(data);
   } catch (err) {
     profileStatus.textContent = `Save failed: ${err.message || err}`;
     return;
   }
-  savedLlm = data.llm;
+  // Use main's redacted response for apiKeySaved, and never keep the typed
+  // plaintext key in renderer memory (issue #88).
+  savedLlm = { ...data.llm, ...((savedProfile && savedProfile.llm) || {}), apiKey: '' };
   form.elements.llmApiKey.value = '';
   removeKeyCheckbox.checked = false;
   syncKeySavedDisplay();
