@@ -56,10 +56,14 @@ function runSidecar(req, opts = {}) {
   const log = opts.log || (() => {});
   const cancel = opts.cancel || null;
   const pollMs = opts.pollMs || 500;
+  // `child` is assigned inside the Promise below but the default killImpl
+  // already references it — declare it in this scope so the cancel path
+  // (issue #98) kills the real child instead of throwing
+  // "ReferenceError: child is not defined".
+  let child;
   const killImpl = opts.killImpl || (() => killProcessTree(spawnImpl, child, log));
 
   return new Promise((resolve) => {
-    let child;
     try {
       child = spawnImpl(pythonPath, ['-I', SIDECAR_PATH], { stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (err) {

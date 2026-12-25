@@ -59,7 +59,7 @@ function loadMainWithStubs() {
   const savedElectron = require.cache[electronPath];
   delete require.cache[mainPath];
   require.cache[electronPath] = { id: 'electron', filename: electronPath, loaded: true, exports: electron };
-  const main = require(mainPath);
+  require(mainPath);
   if (savedMain) require.cache[mainPath] = savedMain;
   if (savedElectron) require.cache[electronPath] = savedElectron;
 

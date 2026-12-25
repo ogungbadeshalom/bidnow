@@ -126,7 +126,7 @@ function standardFormBrowser(logs, opts = {}) {
         async selectOption({ label }) {
           logs.select.push([id, label]);
         },
-        locator(sub) {
+        locator() {
           return {
             async allTextContents() {
               return OPTIONS[id] || [];

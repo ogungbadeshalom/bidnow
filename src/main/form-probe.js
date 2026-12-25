@@ -1,5 +1,9 @@
 'use strict';
 
+/* global document, window, CSS */
+// isApplicationFormDocument is serialized into the browser frame by
+// frame.evaluate — browser globals by design, never Node scope.
+
 /**
  * Self-contained form probe: decides whether the current document looks like
  * a job application form. Must stay dependency-free — Playwright serializes

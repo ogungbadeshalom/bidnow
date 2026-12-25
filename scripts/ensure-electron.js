@@ -51,7 +51,8 @@ function getPlatformBinaryPath(platform) {
  */
 function isElectronInstalled(electronDir) {
   try {
-    const pkg = JSON.parse(fs.readFileSync(path.join(electronDir, 'package.json'), 'utf8'));
+    // parsing here IS the check: malformed JSON must fall through to `false`
+    JSON.parse(fs.readFileSync(path.join(electronDir, 'package.json'), 'utf8'));
     const binaryPath = getPlatformBinaryPath(process.platform);
     if (!binaryPath) return false;
     return fs.existsSync(path.join(electronDir, 'dist', binaryPath));

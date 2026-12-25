@@ -1,6 +1,6 @@
 'use strict';
 
-/* global bidnow, buildParseStatusMessage */
+/* global bidnow, buildParseStatusMessage, STANDARD_GROUPS */
 
 // --- tab switching ---
 const tabs = document.querySelectorAll('.tab');
@@ -43,7 +43,6 @@ const form = document.getElementById('profile-form');
 const profileStatus = document.getElementById('profile-status');
 
 const FIELDS = ['fullName', 'email', 'phone', 'location', 'resumePath', 'linkedinUrl', 'portfolioUrl', 'coverLetter'];
-const LLM_FIELDS = ['llmBaseUrl', 'llmApiKey', 'llmModel'];
 
 let savedLlm = { baseUrl: '', apiKey: '', model: '', apiKeySaved: false };
 

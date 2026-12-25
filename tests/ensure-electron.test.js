@@ -43,7 +43,7 @@ function buildZip(files) {
     offset += 30 + nameBuf.length + compressed.length;
   }
   const centralStart = offset;
-  for (const { name, nameBuf, compressed, data, offset: o } of central) {
+  for (const { nameBuf, compressed, data, offset: o } of central) {
     const c = Buffer.alloc(46);
     c.writeUInt32LE(0x02014b50, 0);
     c.writeUInt16LE(20, 4);

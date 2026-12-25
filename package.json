@@ -11,13 +11,17 @@
     "start": "electron .",
     "prestart": "node scripts/ensure-electron.js",
     "test": "node --test tests/",
+    "lint": "eslint .",
     "build-icon": "electron scripts/make-icon.js",
     "dist": "npm run build-icon && electron-builder --win"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "docx": "^9.16.2",
     "electron": "^33.4.11",
     "electron-builder": "^25.1.8",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
     "pdf-lib": "^1.17.1"
   },
   "allowScripts": {

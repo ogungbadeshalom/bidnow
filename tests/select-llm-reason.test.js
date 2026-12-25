@@ -135,7 +135,7 @@ const PROFILE = { email: 'ada@example.com', location: 'Lagos, Nigeria', llm: { a
 
 test('issue 55: select custom question is filled when the LLM picks an option from the real list', async () => {
   await withEnv(async () => {
-    const mock = mockLlm((user) => {
+    mockLlm((user) => {
       assert.ok(user.includes('Will you require Visa Sponsorship'), 'question label must reach the LLM');
       return 'Yes, now';
     });

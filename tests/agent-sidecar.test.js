@@ -80,7 +80,7 @@ test('sidecar: sidecar reports failure (ok:false) — passed through, not thrown
 });
 
 test('sidecar: success resolves on the result line with a done(), before child exit (issue #35)', async () => {
-  const spawnImpl = fakeSpawn(({ out, close }) => {
+  const spawnImpl = fakeSpawn(({ out }) => {
     out(JSON.stringify({ ok: true, filled: [], notes: 'review before submitting' }));
     // child stays alive holding the browser open — never closes here
   });

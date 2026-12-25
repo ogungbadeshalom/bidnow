@@ -27,6 +27,7 @@ The NSIS installer is written to `dist/BidNow-Setup-1.0.0.exe`.
    ```
    npm install
    npm test
+   npm run lint
    ```
 
 2. (Optional) AI agent mode uses the
