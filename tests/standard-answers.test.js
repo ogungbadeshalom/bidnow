@@ -11,6 +11,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { runLinks } = require('../src/main/pipeline');
 const { matchStandardAnswer, matchStandardKey, standardAnswersForPrompt, STANDARD_GROUPS, STANDARD_KEYS } = require('../src/main/standard-answers');
 
@@ -284,4 +286,31 @@ test('issue #60: stored standard answer that matches no form option falls throug
       assert.deepEqual(logs.select, [['sponsor', 'No'], ['auth', 'No']]);
     }
   );
+});
+
+// Issue #103: a misleading comment in this exact block already shipped bug #87,
+// so pin the comment's claims to the code they describe.
+
+test('issue #103: comment above the non-select standard-answer fallback states both branches', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'pipeline.js'), 'utf8');
+  const lines = source.split(/\r?\n/);
+  const anchor = lines.findIndex((l) => l.includes("if (q.type !== 'select') {"));
+  assert.ok(anchor !== -1, 'non-select standard-answer fallback not found in pipeline.js');
+  // the contiguous // comment block immediately above the fallback
+  let first = anchor - 1;
+  while (first >= 0 && lines[first].trimStart().startsWith('//')) first -= 1;
+  const comment = lines
+    .slice(first + 1, anchor)
+    .map((l) => l.trim().replace(/^\/\/\s?/, ''))
+    .join(' ');
+  assert.ok(comment.length > 0, 'expected a comment above the non-select fallback');
+  // select branch: still falls through to the LLM (which gets the real option list)
+  assert.match(comment, /\bselect\b/i);
+  assert.match(comment, /\bfalls? through\b/i);
+  assert.match(comment, /\bLLM\b/);
+  // non-select branch: marked unfilled (when required) and skipped
+  assert.match(comment, /\bnon-select\b/i);
+  assert.match(comment, /\bunfilled\b/i);
+  // the old misleading wording must not return
+  assert.doesNotMatch(comment, /rather than marking unfilled/);
 });
