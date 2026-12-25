@@ -17,11 +17,14 @@
  * @param {import('../shared/ipc').Profile} [opts.profile]
  * @param {import('./run-log').RunLog} [opts.runLog]
  * @param {() => Promise<void>} [opts.waitForResume] resolves when the user
- *        clicks Resume (IPC); awaited whenever a link is marked needs-attention
+ *        clicks Resume (IPC), or immediately once the run is cancelled
+ *        (issue #89); awaited whenever a link is marked needs-attention
  * @param {{ cancelled: boolean }} [opts.cancel] shared cancel flag; the APPLY_RUN
  *        handler flips `cancelled` when the user clicks Cancel. Checked between
  *        links: the current link always finishes (never killed mid-fill), the
- *        rest are failed with a "cancelled" reason.
+ *        rest are failed with a "cancelled" reason. A pause reached after the
+ *        flag is set — or woken by a Cancel click — finalizes that link as
+ *        failed-cancelled too: it is never filled or submitted after Cancel.
  */
 
 const { chromium } = require('playwright');
@@ -30,6 +33,7 @@ const { isApplicationFormDocument } = require('./form-probe');
 const { answerWithLlmDetailed, llmConfig } = require('./llm');
 const { matchStandardAnswer } = require('./standard-answers');
 const { auditRequiredFields, selfHeal, manifestLine } = require('./completeness');
+const { CANCEL_REASON, cancelledAfterPause } = require('./cancel');
 
 const HUMAN_DELAY_MIN = 120;
 const HUMAN_DELAY_MAX = 480;
@@ -47,6 +51,8 @@ const BLOCKED_PATTERNS = [
   /log in to apply/i,
   /please log in/i,
 ];
+
+const cancelReason = CANCEL_REASON;
 
 async function runLinks(urls, onStatus, opts = {}) {
   const profile = opts.profile || {};
@@ -66,7 +72,6 @@ async function runLinks(urls, onStatus, opts = {}) {
   });
 
   const cancel = opts.cancel || { cancelled: false };
-  const cancelReason = 'cancelled — apply run cancelled by user';
   try {
     for (const url of urls) {
       if (cancel.cancelled) {
@@ -76,7 +81,7 @@ async function runLinks(urls, onStatus, opts = {}) {
       }
       onStatus({ url, status: 'filling' });
       try {
-        await processLink(context, url, profile, onStatus, waitForResume, log);
+        await processLink(context, url, profile, onStatus, waitForResume, log, cancel);
       } catch (err) {
         // one bad link never kills the run
         const reason = `unexpected error: ${err && err.message ? err.message : String(err)}`;
@@ -90,7 +95,7 @@ async function runLinks(urls, onStatus, opts = {}) {
   }
 }
 
-async function processLink(context, url, profile, onStatus, waitForResume, log) {
+async function processLink(context, url, profile, onStatus, waitForResume, log, cancel) {
   const page = await context.newPage();
   page.setDefaultTimeout(NAV_TIMEOUT);
 
@@ -106,6 +111,9 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
       log(`[needs-attention] ${url} - ${reason}`);
       onStatus({ url, status: 'needs-attention', reason });
       await waitForResume();
+      // issue #89: a Cancel-woken pause must not continue toward filling or
+      // submitting — the user asked to stop, so finalize and close the page
+      if (cancelledAfterPause(cancel, url, onStatus, log)) return;
       // after the user handled it, try to continue on the same page
       await page.waitForLoadState('domcontentloaded').catch(() => {});
     }
@@ -150,6 +158,9 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
       log(`[needs-attention] ${url} - ${reason}`);
       onStatus({ url, status: 'needs-attention', reason });
       await waitForResume();
+      // pause woken by Cancel (issue #89): report cancelled; this link is
+      // done either way — its page closes in the finally
+      cancelledAfterPause(cancel, url, onStatus, log);
       return;
     }
 
@@ -175,6 +186,9 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
       log(`[needs-attention] ${url} - ${reason}`);
       onStatus({ url, status: 'needs-attention', reason });
       await waitForResume();
+      // pause woken by Cancel (issue #89): report cancelled; this link is
+      // done either way — its page closes in the finally
+      cancelledAfterPause(cancel, url, onStatus, log);
       return;
     }
 
@@ -313,6 +327,9 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
       log(`[needs-attention] ${url} - ${reason}`);
       onStatus({ url, status: 'needs-attention', reason });
       await waitForResume();
+      // pause woken by Cancel (issue #89): report cancelled; this link is
+      // done either way — its page closes in the finally
+      cancelledAfterPause(cancel, url, onStatus, log);
       return;
     }
 
@@ -335,6 +352,9 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
       log(`[needs-attention] ${url} - ${reason}`);
       onStatus({ url, status: 'needs-attention', reason });
       await waitForResume();
+      // pause woken by Cancel (issue #89): report cancelled; this link is
+      // done either way — its page closes in the finally
+      cancelledAfterPause(cancel, url, onStatus, log);
     }
   } finally {
     // keep pages open while paused; close once this link is resolved

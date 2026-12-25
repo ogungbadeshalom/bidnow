@@ -18,6 +18,7 @@
 
 const { runSidecar } = require('./agent-sidecar');
 const { extractFilledFromReport } = require('./filled-from-report');
+const { CANCEL_REASON, cancelledAfterPause } = require('./cancel');
 
 /**
  * issue #75/#111: the agent's full report lives in `result.notes` with no cut
@@ -38,8 +39,9 @@ function trimReportForLine(notes) {
  * @param {import('../shared/ipc').Profile} [opts.profile]
  * @param {import('./run-log').RunLog} [opts.runLog]
  * @param {() => Promise<void>} [opts.waitForResume] resolves when the user
- *        clicks Resume (IPC); awaited after the sidecar fills a link, so the
- *        run does not move on (or close the sidecar's browser) until then
+ *        clicks Resume (IPC), or immediately once the run is cancelled
+ *        (issue #89); awaited after the sidecar fills a link, so the run does
+ *        not move on (or close the sidecar's browser) until then
  * @param {{ cancelled: boolean }} [opts.cancel] shared cancel flag; the APPLY_RUN
  *        handler flips `cancelled` when the user clicks Cancel. Checked between
  *        links (remaining links are failed with a "cancelled" reason and the
@@ -55,7 +57,7 @@ async function runAgentLinks(urls, onStatus, opts = {}) {
   const log = (m) => { runLog && runLog.write(m); };
   const runImpl = (opts.sidecar && opts.sidecar.runImpl) || runSidecar;
   const cancel = opts.cancel || { cancelled: false };
-  const cancelReason = 'cancelled — apply run cancelled by user';
+  const cancelReason = CANCEL_REASON;
 
   for (const url of urls) {
     if (cancel.cancelled) {
@@ -92,8 +94,10 @@ async function runAgentLinks(urls, onStatus, opts = {}) {
           log(`[needs-attention] ${url} - ${reason}`);
           onStatus({ url, status: 'needs-attention', reason });
           // browser may still be open — pause for manual review before
-          // continuing to the next link
+          // continuing to the next link. A Cancel click wakes the pause too
+          // (issue #89): finalize this link as cancelled, never just move on.
           await waitForResume();
+          if (cancelledAfterPause(cancel, url, onStatus, log)) continue;
         } else {
           log(`[failed] ${url} - ${reason}`);
           onStatus({ url, status: 'failed', reason });
@@ -131,9 +135,13 @@ async function runAgentLinks(urls, onStatus, opts = {}) {
       onStatus({ url, status: 'needs-attention', reason });
       // issue #35: wait for the user's Resume before continuing — the sidecar
       // holds the browser open for this exact pause; after resume, tell the
-      // sidecar it can close (it blocks on stdin until now)
+      // sidecar it can close (it blocks on stdin until now). A Cancel click
+      // wakes the pause too (issue #89): the browser is closed either way,
+      // but a cancelled link is finalized as failed-cancelled instead of
+      // continuing to the next link.
       await waitForResume();
       if (typeof result.done === 'function') await result.done();
+      if (cancelledAfterPause(cancel, url, onStatus, log)) continue;
     } catch (err) {
       // defensive: the sidecar bridge already resolves instead of throwing,
       // but one bad link must never kill the run even if that changes
