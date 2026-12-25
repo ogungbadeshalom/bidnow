@@ -119,6 +119,41 @@ test('agent mode: issue #75 — notes regex fallback still works without the str
   assert.ok(logs.some((l) => /unfilled required fields: Portfolio link/.test(l)));
 });
 
+test('agent mode: issue #111 — the needs-attention reason trims the agent report instead of embedding it whole', async () => {
+  const updates = [];
+  const tail = 'UNIQUE-REPORT-TAIL ' + 'y'.repeat(900);
+  const longNotes = 'x'.repeat(900) + tail; // far past the 500-char cut the log line uses
+  const runImpl = async () => ({ ok: true, filled: [{ label: 'Name', value: 'Test User' }], notes: longNotes });
+  await runAgentLinks(['https://a.com/1'], (u) => updates.push(u), { profile: {}, sidecar: { runImpl } });
+  assert.equal(updates[1].status, 'needs-attention');
+  const reason = updates[1].reason;
+  // the signal stays visible: the head of the report is still in the reason
+  assert.ok(reason.includes(longNotes.slice(0, 500)), 'trimmed report head stays in the reason');
+  // and the reason stays bounded: the rest of the report must not leak into the status row
+  assert.ok(!reason.includes(tail), 'report tail beyond the 500-char cut must not leak into the reason');
+  assert.ok(reason.length < 1000, `reason should stay readable, got ${reason.length} chars`);
+});
+
+test('agent mode: issue #111 — the unfilled-manifest fallback still reads the full notes beyond the 500-char cut', async () => {
+  const updates = [];
+  const logs = [];
+  const runImpl = async () => ({
+    ok: true,
+    filled: [{ label: 'Name', value: 'Test User' }],
+    notes: 'x'.repeat(600) + ' Unfilled required fields: Why do you want to work here?',
+  });
+  await runAgentLinks(['https://a.com/1'], (u) => updates.push(u), {
+    profile: {},
+    sidecar: { runImpl },
+    runLog: { write: (l) => logs.push(l) },
+  });
+  // result.notes itself stays untrimmed: the manifest regex runs on the full report
+  assert.ok(
+    logs.some((l) => /unfilled required fields: Why do you want to work here\?/.test(l)),
+    'manifest fallback still reads the full notes'
+  );
+});
+
 test('agent mode: cancel flag fails remaining links and never calls the sidecar for them', async () => {
   const updates = [];
   const cancel = { cancelled: false };
