@@ -171,6 +171,34 @@ class TestUnfilledManifest(unittest.TestCase):
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["unfilled_required"], [])
 
+    def test_multi_line_bullet_manifest_captures_every_item(self):
+        """Issue #102: the task prompt tells the agent to report the manifest
+        as 'Unfilled required fields:' followed by a bullet list — the normal
+        output shape is multi-line, and every bullet must land in the
+        structured field, not just the first one."""
+        final = (
+            "Form filled as far as the profile allows.\n"
+            "- First Name: filled\n"
+            "- Resume: uploaded\n"
+            "Unfilled required fields:\n"
+            "- Phone number\n"
+            "- Why do you want to work here?\n"
+            "- Portfolio URL"
+        )
+        result = self._with_final(final)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(
+            result["unfilled_required"],
+            ["Phone number", "Why do you want to work here?", "Portfolio URL"],
+        )
+
+    def test_single_line_semicolon_manifest_still_captures_every_item(self):
+        # the inline one-line shape must keep working
+        final = "Unfilled required fields: Phone number; Portfolio URL"
+        result = self._with_final(final)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["unfilled_required"], ["Phone number", "Portfolio URL"])
+
 
 def make_error_history(status_error_message, filled_text=None):
     """Scripted fake history: run ended with status 'error' (e.g. LLM 503)

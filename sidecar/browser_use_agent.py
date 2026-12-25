@@ -242,8 +242,13 @@ def main() -> int:
                 pass
         # issue #75: emit the manifest as a structured field so the pipeline
         # does not depend on a regex surviving inside truncated notes
+        # issue #102: re.DOTALL — the manifest is a multi-line bullet list
+        # (that is the shape the task prompt asks for), and without DOTALL
+        # `.` stops at the header's newline, capturing only the first bullet.
         match = re.search(
-            r"unfilled required fields:?\s*(.+)", notes or "", re.IGNORECASE
+            r"unfilled required fields:?\s*(.+)",
+            notes or "",
+            re.IGNORECASE | re.DOTALL,
         )
         if match:
             text = match.group(1).strip()
