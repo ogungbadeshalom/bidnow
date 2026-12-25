@@ -99,6 +99,11 @@ const OPTIONS = {
 /** Greenhouse-style form with standard + novel questions. */
 function standardFormBrowser(logs, opts = {}) {
   const unfillable = new Set(opts.unfillable || []);
+  // issue #110: ids whose fill()/selectOption() throw — a fill that throws
+  // must be reported as failed, not swallowed
+  const fillThrows = new Set(opts.fillThrows || []);
+  const selectThrows = new Set(opts.selectThrows || []);
+  const questions = opts.questions || QUESTIONS;
   const page = {
     setDefaultTimeout() {},
     async goto() {},
@@ -121,9 +126,11 @@ function standardFormBrowser(logs, opts = {}) {
         },
         async click() {},
         async fill(value) {
+          if (fillThrows.has(id)) throw new Error(`fill failed for #${id}`);
           logs.fill.push([id, value]);
         },
         async selectOption({ label }) {
+          if (selectThrows.has(id)) throw new Error(`selectOption failed for #${id}`);
           logs.select.push([id, label]);
         },
         locator(sub) {
@@ -143,7 +150,7 @@ function standardFormBrowser(logs, opts = {}) {
       return self;
     },
     async evaluate() {
-      return QUESTIONS;
+      return questions;
     },
     async close() {},
   };
@@ -282,6 +289,74 @@ test('issue #60: stored standard answer that matches no form option falls throug
       assert.equal(updates[updates.length - 1].status, 'submitted');
       // ...so the select was still filled, via the LLM answer matched to a real option
       assert.deepEqual(logs.select, [['sponsor', 'No'], ['auth', 'No']]);
+    }
+  );
+});
+
+// --- issue #110: a fill/selectOption that throws must be reported, not swallowed ---
+
+test('issue #110: required text question whose fill() throws is reported needs-attention, not submitted', async () => {
+  const logs = { fill: [], select: [] };
+  await withMockedLlm(
+    () => ({ ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ answer: 'A culture of curious, kind engineers' }) } }] }) }),
+    async () => {
+      const { browser } = standardFormBrowser(logs, { fillThrows: ['yrs'] });
+      const updates = [];
+      await runLinks(['https://boards.greenhouse.io/x'], (u) => updates.push(u), { browser, profile: PROFILE });
+      const last = updates[updates.length - 1];
+      // the fill itself never happened (mock throws before recording)...
+      assert.ok(!logs.fill.some(([id]) => id === 'yrs'), 'yrs fill threw, so it must not appear as filled');
+      // ...so the run must not report success
+      assert.equal(last.status, 'needs-attention', `expected honest failure, got ${last.status} (${last.reason || 'no reason'})`);
+      assert.match(last.reason, /years of relevant work experience/i);
+    }
+  );
+});
+
+test('issue #110: select whose selectOption() throws is reported needs-attention, not submitted', async () => {
+  const logs = { fill: [], select: [] };
+  await withMockedLlm(
+    () => ({ ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ answer: 'No' }) } }] }) }),
+    async () => {
+      const { browser } = standardFormBrowser(logs, { selectThrows: ['sponsor'] });
+      const updates = [];
+      await runLinks(['https://boards.greenhouse.io/x'], (u) => updates.push(u), { browser, profile: PROFILE });
+      const last = updates[updates.length - 1];
+      // the selection itself never happened (mock throws before recording)...
+      assert.ok(!logs.select.some(([id]) => id === 'sponsor'), 'sponsor selectOption threw, so it must not appear as selected');
+      // ...so the run must not report success
+      assert.equal(last.status, 'needs-attention', `expected honest failure, got ${last.status} (${last.reason || 'no reason'})`);
+      assert.match(last.reason, /sponsorship/i);
+    }
+  );
+});
+
+test('issue #110: optional question whose fill() throws is not reported as answered', async () => {
+  const logs = { fill: [], select: [] };
+  const logLines = [];
+  const questions = [
+    ...QUESTIONS,
+    { id: 'yrsIntern', type: 'text', label: 'How many years of internship experience do you have?', placeholder: '', name: 'years_intern', required: false, visible: true },
+  ];
+  await withMockedLlm(
+    () => ({ ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ answer: 'A culture of curious, kind engineers' }) } }] }) }),
+    async () => {
+      const { browser } = standardFormBrowser(logs, { questions, fillThrows: ['yrsIntern'] });
+      const updates = [];
+      await runLinks(['https://boards.greenhouse.io/x'], (u) => updates.push(u), {
+        browser,
+        profile: PROFILE,
+        runLog: { write: (m) => logLines.push(m) },
+      });
+      // the fill itself never happened (mock throws before recording)...
+      assert.ok(!logs.fill.some(([id]) => id === 'yrsIntern'), 'yrsIntern fill threw, so it must not appear as filled');
+      // ...and it must not be reported as answered
+      assert.ok(
+        !logLines.some((l) => l.includes('internship experience') && (l.includes('[standard] answered') || l.includes('[llm] answered'))),
+        `a thrown fill must not be reported as answered; got: ${logLines.filter((l) => l.includes('internship')).join(' | ')}`
+      );
+      // optional questions never block the run
+      assert.equal(updates[updates.length - 1].status, 'submitted');
     }
   );
 });

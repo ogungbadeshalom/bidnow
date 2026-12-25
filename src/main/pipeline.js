@@ -529,25 +529,32 @@ async function fillFrameField(frame, field, value) {
   const sel = selectorFor(field);
   const el = frame.locator(sel).first();
   if (!(await el.isVisible().catch(() => false))) return false;
-  if (field.type === 'select') {
-    const options = await el.locator('option').allTextContents().catch(() => []);
-    // never guess: only select an option whose text confidently matches.
-    // issue #55: match in BOTH directions — the answer "United States"
-    // must match option "United States of America" and vice versa.
-    const needle = String(value).toLowerCase().trim();
-    const pick = options.find((o) => {
-      if (!o) return false;
-      const hay = o.toLowerCase().trim();
-      if (!hay || /^(select|choose|please select|--|—)/.test(hay)) return false; // placeholders never match
-      return hay.includes(needle) || needle.includes(hay);
-    });
-    if (!pick) return false;
-    await el.selectOption({ label: pick }).catch(() => {});
+  // issue #110: a thrown click/fill/selectOption must be reported honestly —
+  // return false (the field was not filled) instead of swallowing the error
+  // and claiming success.
+  try {
+    if (field.type === 'select') {
+      const options = await el.locator('option').allTextContents().catch(() => []);
+      // never guess: only select an option whose text confidently matches.
+      // issue #55: match in BOTH directions — the answer "United States"
+      // must match option "United States of America" and vice versa.
+      const needle = String(value).toLowerCase().trim();
+      const pick = options.find((o) => {
+        if (!o) return false;
+        const hay = o.toLowerCase().trim();
+        if (!hay || /^(select|choose|please select|--|—)/.test(hay)) return false; // placeholders never match
+        return hay.includes(needle) || needle.includes(hay);
+      });
+      if (!pick) return false;
+      await el.selectOption({ label: pick });
+      return true;
+    }
+    await el.click();
+    await el.fill(String(value));
     return true;
+  } catch {
+    return false;
   }
-  await el.click().catch(() => {});
-  await el.fill(String(value)).catch(() => {});
-  return true;
 }
 
 /**
