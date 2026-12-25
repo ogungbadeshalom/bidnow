@@ -56,7 +56,6 @@ function runSidecar(req, opts = {}) {
   const log = opts.log || (() => {});
   const cancel = opts.cancel || null;
   const pollMs = opts.pollMs || 500;
-  const killImpl = opts.killImpl || (() => killProcessTree(spawnImpl, child, log));
 
   return new Promise((resolve) => {
     let child;
@@ -66,6 +65,13 @@ function runSidecar(req, opts = {}) {
       resolve({ ok: false, error: `sidecar spawn failed: ${err && err.message ? err.message : String(err)}` });
       return;
     }
+
+    // issue #98: the default killImpl must be created inside the executor,
+    // after `child` is assigned — defining it in the outer scope closed over a
+    // `child` that did not exist there, so a real Cancel (production never
+    // injects killImpl) crashed the main process with
+    // `ReferenceError: child is not defined` instead of killing the sidecar.
+    const killImpl = opts.killImpl || (() => killProcessTree(spawnImpl, child, log));
 
     let stdout = '';
     let stderr = '';
