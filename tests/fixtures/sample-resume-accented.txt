@@ -1,0 +1,14 @@
+José García
+jose.garcia@example.com | +1 (415) 555-0199
+San Francisco, CA
+
+SUMMARY
+Bilingual software engineer with 7 years of experience building web applications.
+
+SKILLS
+JavaScript, TypeScript, React, Node.js, Playwright, SQL
+
+EXPERIENCE
+Senior Software Engineer, Acme Corp (2021 - Present)
+- Led migration of the checkout flow for Spanish-language markets.
+- Built automated test suite with Playwright.

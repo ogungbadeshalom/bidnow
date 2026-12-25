@@ -4,7 +4,10 @@ const path = require('path');
 const fs = require('fs');
 
 // Resume file types accepted by the picker dialog and the parse handler.
-const RESUME_EXTENSIONS = ['pdf', 'docx', 'doc'];
+// Legacy .doc is deliberately excluded (issue #100): it is a binary OLE
+// compound file that the text extractors cannot read — accepting it made the
+// parser silently return mojibake-derived fields.
+const RESUME_EXTENSIONS = ['pdf', 'docx'];
 const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const { IPC } = require('../shared/ipc');
 const { ProfileStore } = require('./profile-store');
