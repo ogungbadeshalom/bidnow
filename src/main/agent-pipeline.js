@@ -20,6 +20,18 @@ const { runSidecar } = require('./agent-sidecar');
 const { extractFilledFromReport } = require('./filled-from-report');
 
 /**
+ * issue #75/#111: the agent's full report lives in `result.notes` with no cut
+ * (the completeness manifest can sit at its tail), but the one-line status
+ * reason and the run.log summary line must stay readable — trim only what is
+ * interpolated into them. `result.notes` itself is never trimmed: the manifest
+ * fallback regex reads the full report, and the sidecar's stderr lines keep
+ * flowing to run.log in full.
+ */
+function trimReportForLine(notes) {
+  return String(notes).slice(0, 500);
+}
+
+/**
  * @param {string[]} urls
  * @param {(update: import('../shared/ipc').LinkStatusUpdate) => void} onStatus
  * @param {Object} opts
@@ -99,7 +111,7 @@ async function runAgentLinks(urls, onStatus, opts = {}) {
       if (filledCount > 0) parts.push(`filled ${filledCount} field(s)`);
       // issue #75: the full report now lives in notes (no 500-char cut) —
       // keep the run.log line readable by trimming only here
-      if (result.notes) parts.push(String(result.notes).slice(0, 500));
+      if (result.notes) parts.push(trimReportForLine(result.notes));
       log(`[agent] ${url} - ${parts.join(' — ') || 'finished'}`);
       // issue #56/#75: surface the agent's completeness audit so the user
       // sees exactly what is missing before they submit. Prefer the sidecar's
@@ -111,7 +123,7 @@ async function runAgentLinks(urls, onStatus, opts = {}) {
       const notNone = unfilledList && !/^none\b/i.test(unfilledList);
       const reason =
         filledCount > 0
-          ? `AI agent filled ${filledCount} field(s)${result.notes ? ` — ${result.notes}` : ''}. Review and click Submit in the open browser window, then Resume.`
+          ? `AI agent filled ${filledCount} field(s)${result.notes ? ` — ${trimReportForLine(result.notes)}` : ''}. Review and click Submit in the open browser window, then Resume.`
           : 'AI agent could not confirm any filled fields. Check the form and fill anything missing in the open browser window, then click Resume.';
       if (notNone) {
         log(`[completeness] agent reports unfilled required fields: ${unfilledList}`);
