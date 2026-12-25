@@ -152,6 +152,12 @@ test('generic detection falls back', () => {
   assert.equal(detectAts('https://careers.example.com/apply/1', ''), 'generic');
 });
 
+test('text-only detection: "Powered by Greenhouse" page text identifies greenhouse', () => {
+  // regression for issue #112: pattern said "green house" (with a space) and never matched
+  assert.equal(detectAts('https://careers.example.com/apply/1', 'powered by greenhouse'), 'greenhouse');
+  assert.equal(detectAts('https://careers.example.com/apply/1', 'Powered by Greenhouse'), 'greenhouse');
+});
+
 test('extractFormHtml returns innerHTML of first form (save for debugging)', () => {
   const html = fs.readFileSync(path.join(FIXTURES, 'lever-form.html'), 'utf8');
   const inner = extractFormHtml(html);

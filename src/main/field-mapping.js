@@ -191,7 +191,7 @@ function detectAts(url, pageText) {
   if (/jobs\.lever\.co|jobs\.eu\.lever\.co/.test(u)) return 'lever';
   if (/jobs\.ashbyhq\.com/.test(u)) return 'ashby';
   const t = String(pageText || '').toLowerCase();
-  if (/powered by green house|greenhouse\.io/.test(t)) return 'greenhouse';
+  if (/powered by greenhouse|greenhouse\.io/.test(t)) return 'greenhouse';
   if (/powered by lever|lever\.co/.test(t)) return 'lever';
   if (/ashby/.test(t)) return 'ashby';
   return 'generic';
