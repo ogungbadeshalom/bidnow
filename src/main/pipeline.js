@@ -206,8 +206,10 @@ async function processLink(context, url, profile, onStatus, waitForResume, log) 
           await humanDelay();
           continue;
         }
-        // stored answer did not match any form option; fall through to LLM
-        // (which gets the actual option list) rather than marking unfilled
+        // fillField failed: a select still falls through to the LLM below
+        // (which gets the actual option list); non-select questions cannot
+        // take free text safely, so they are marked unfilled here (when
+        // required) and skipped
         if (q.type !== 'select') {
           if (q.required) tracked.push({ label: q.label || q.id, why: `stored standard answer (${std.key}) could not be filled` });
           continue;
