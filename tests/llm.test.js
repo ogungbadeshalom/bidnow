@@ -173,6 +173,33 @@ test('answerFromResponse: garbage / missing content -> null', () => {
   assert.equal(answerFromResponse({ choices: [{ message: { content: '   ' } }] }), null);
 });
 
+// issue #99: JSON that parses but is not exactly {"answer": string} must never
+// leak back as the raw JSON string for the pipeline to type into a form.
+test('answerFromResponse: JSON object whose answer is not a string -> null (not raw JSON)', () => {
+  assert.equal(answerFromResponse(completion('{"answer": null}')), null);
+  assert.equal(answerFromResponse(completion('{"answer": {"text": "5 years"}}')), null);
+  assert.equal(answerFromResponse(completion('{"answer": 5}')), null);
+  assert.equal(answerFromResponse(completion('{"unrelated": true}')), null);
+});
+
+test('answerFromResponse: JSON-object reply with empty or NO_ANSWER answer -> null', () => {
+  assert.equal(answerFromResponse(completion('{"answer": ""}')), null);
+  assert.equal(answerFromResponse(completion('{"answer": "NO_ANSWER"}')), null);
+});
+
+test('answerFromResponse: quoted sentinel reply "NO_ANSWER" -> null (quotes stripped)', () => {
+  assert.equal(answerFromResponse(completion('"NO_ANSWER"')), null);
+});
+
+test('answerFromResponse: JSON string reply is the answer itself (quotes stripped)', () => {
+  assert.equal(answerFromResponse(completion('"5 years"')), '5 years');
+});
+
+test('answerFromResponse: bare JSON literal reply (null / number) -> null, not raw text', () => {
+  assert.equal(answerFromResponse(completion('null')), null);
+  assert.equal(answerFromResponse(completion('42')), null);
+});
+
 // --- testLlmConnection (settings "Test connection" button) ---
 
 test('testLlmConnection: ok on a cheap successful call', async () => {
