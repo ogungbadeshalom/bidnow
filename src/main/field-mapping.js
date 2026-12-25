@@ -35,14 +35,14 @@ const PROFILE_FIELDS = [
     tokens: ['first name', 'given name', 'forename'],
     // issue #78: the user's stored First name (Standard Answers) is
     // authoritative; fall back to splitting fullName only when absent
-    get: (p) => stdName(p, 'firstName') || splitName(p.fullName).first,
+    get: (p) => stdAnswer(p, 'firstName') || splitName(p.fullName).first,
   },
   {
     key: 'lastName',
     // 'last' alone is too broad ("Current/Last Company") — '='-prefixed
     // tokens only match when the whole label equals the token
     tokens: ['last name', 'surname', 'family name', '=last', '=lastname'],
-    get: (p) => stdName(p, 'lastName') || splitName(p.fullName).last,
+    get: (p) => stdAnswer(p, 'lastName') || splitName(p.fullName).last,
   },
   {
     key: 'email',
@@ -65,8 +65,18 @@ const PROFILE_FIELDS = [
     get: (p) => p.linkedinUrl,
   },
   {
+    key: 'githubUrl',
+    // issue #96: GitHub form fields fill from the stored GitHub Standard
+    // Answer, never the top-level portfolio URL; when nothing is stored the
+    // field stays a custom question (no fallback to portfolioUrl)
+    tokens: ['github'],
+    get: (p) => stdAnswer(p, 'githubUrl'),
+  },
+  {
     key: 'portfolioUrl',
-    tokens: ['portfolio', 'website', 'github', 'personal site', 'blog'],
+    // no 'github' token (issue #96): a GitHub-labelled field belongs to
+    // githubUrl above, even when it is an <input type=url>
+    tokens: ['portfolio', 'website', 'personal site', 'blog'],
     get: (p) => p.portfolioUrl,
   },
   {
@@ -161,8 +171,8 @@ function mapFields(fields, profile, threshold = 0.5) {
   return { matches, customQuestions };
 }
 
-/** issue #78: stored Standard Answers first/last name, when present. */
-function stdName(profile, key) {
+/** issues #78/#96: stored Standard Answer string (trimmed), when present. */
+function stdAnswer(profile, key) {
   const v = profile && profile.standardAnswers && profile.standardAnswers[key];
   return typeof v === 'string' ? v.trim() : '';
 }
