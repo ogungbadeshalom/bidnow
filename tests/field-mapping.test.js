@@ -157,3 +157,55 @@ test('extractFormHtml returns innerHTML of first form (save for debugging)', () 
   const inner = extractFormHtml(html);
   assert.ok(inner.includes('name="name"'));
 });
+
+// ---- issue #96: GitHub URL fields must use the stored GitHub Standard Answer,
+// never the top-level Portfolio URL ----
+
+const GH_FIELD = {
+  id: 'gh', type: 'url', label: 'GitHub URL', placeholder: 'https://github.com/you',
+  name: 'github', required: false, visible: true,
+};
+
+test('issue #96: github field maps to stored standardAnswers.githubUrl, not the portfolio URL', () => {
+  const profile = { ...PROFILE, portfolioUrl: 'https://mysite.dev', standardAnswers: { githubUrl: 'https://github.com/me' } };
+  const { matches } = mapFields([GH_FIELD], profile);
+  assert.equal(matches.length, 1, 'github field should fill from the stored GitHub answer');
+  assert.equal(matches[0].value, 'https://github.com/me');
+});
+
+test('issue #96: github field is not filled with the portfolio URL when no github answer is stored', () => {
+  const profile = { ...PROFILE, portfolioUrl: 'https://mysite.dev' };
+  const { matches, customQuestions } = mapFields([GH_FIELD], profile);
+  assert.equal(matches.length, 0, 'github field must not be filled with the portfolio URL');
+  assert.deepEqual(customQuestions.map((f) => f.id), ['gh']);
+});
+
+test('issue #96: portfolio/website fields keep mapping to portfolioUrl alongside a github field', () => {
+  const profile = { ...PROFILE, portfolioUrl: 'https://mysite.dev', standardAnswers: { githubUrl: 'https://github.com/me' } };
+  const fields = [
+    GH_FIELD,
+    { id: 'pf', type: 'url', label: 'Portfolio', placeholder: '', name: 'portfolio', required: false, visible: true },
+    { id: 'ws', type: 'url', label: 'Website', placeholder: '', name: 'website', required: false, visible: true },
+  ];
+  const { matches } = mapFields(fields, profile);
+  const byId = Object.fromEntries(matches.map((m) => [m.field.id, m]));
+  assert.equal(byId.gh && byId.gh.value, 'https://github.com/me');
+  const pfOrWs = byId.pf || byId.ws;
+  assert.ok(pfOrWs, 'a portfolio/website field still maps to portfolioUrl');
+  assert.equal(pfOrWs.value, 'https://mysite.dev');
+});
+
+test('issue #96: generic unlabeled url input keeps the portfolioUrl type-hint floor', () => {
+  const fields = [{ id: 'u', type: 'url', label: '', placeholder: '', name: '', required: false, visible: true }];
+  const { matches } = mapFields(fields, { ...PROFILE, portfolioUrl: 'https://mysite.dev' });
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].value, 'https://mysite.dev');
+  assert.equal(matches[0].confidence, 0.55);
+});
+
+test('issue #96: a linkedin url input still beats the portfolioUrl type-hint floor', () => {
+  const fields = [{ id: 'li', type: 'url', label: 'LinkedIn URL', placeholder: '', name: 'linkedin', required: false, visible: true }];
+  const { matches } = mapFields(fields, { ...PROFILE, portfolioUrl: 'https://mysite.dev' });
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].value, 'https://linkedin.com/in/ada');
+});
